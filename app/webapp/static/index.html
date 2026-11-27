@@ -3,9 +3,18 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
-  <title>ደብተር Bot — Mini App</title>
+  <title>ደብተር Bot</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body>
-  <div id="app">ደብተር Bot Mini App API Ready</div>
+  <div id="offline-root"></div>
+  <main id="app">
+    <div class="container" style="padding-top:36px;text-align:center;color:#65707d">
+      📒 ደብተር Bot...
+    </div>
+  </main>
+  <div id="toast-root"></div>
+  <script type="module" src="/static/app.js"></script>
 </body>
 </html>
