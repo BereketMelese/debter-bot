@@ -98,6 +98,11 @@ To enable **AES-256 GPG encryption** on backups automatically:
 1. Store a strong passphrase in `/opt/debter-bot/.backup_passphrase` (`chmod 600`, owned by `debter`).
 2. Add `BACKUP_PASSPHRASE_FILE=/opt/debter-bot/.backup_passphrase` to `/opt/debter-bot/.env`.
 
+### Off-Server Disaster Recovery Sync (`rclone` or `rsync`/`scp`)
+If the VPS disk fails, local backups on the same disk are lost too. `deploy/backup-encrypted.sh` automatically copies each nightly `.sqlite3.gz.gpg` archive to a second location when configured in `/opt/debter-bot/.env` (**safety guard**: the script refuses to upload unencrypted backups off-server unless `BACKUP_PASSPHRASE_FILE` is active):
+- **Object Storage (`rclone`)**: install & configure `rclone` for `debter`, then set `OFFSITE_RCLONE_DEST=offsite-s3:debter-backups` (and `OFFSITE_RETENTION_DAYS=30` to prune remote `.gpg` archives older than 30 days).
+- **Second Linux Host (`rsync` / `scp`)**: generate a dedicated SSH key (`/opt/debter-bot/.backup_ssh_ed25519`, `chmod 600`), authorize it on the backup host, and set `OFFSITE_SCP_DEST=backupuser@backup-host:/var/backups/debter/` and `OFFSITE_SSH_KEY=/opt/debter-bot/.backup_ssh_ed25519`.
+
 ### How to Restore from Backup
 ```bash
 sudo systemctl stop debter-bot

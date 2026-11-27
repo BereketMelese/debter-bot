@@ -7,6 +7,7 @@ from typing import Any
 from aiohttp import web
 from aiogram import Bot
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
+from aiogram.types import BufferedInputFile
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -29,6 +30,7 @@ from app.services.customers import (
     update_customer_phone,
     validate_customer_name,
 )
+from app.services.export import generate_shop_ledger_csv_bytes
 from app.services.ledger import (
     UNDO_WINDOW_SECONDS,
     LedgerDomainError,
@@ -943,6 +945,78 @@ def register_api_routes(app: web.Application) -> None:
                 "delivery": "sent_telegram",
                 "message": t("owner_reminder_sent_toast", name=customer.display_name),
             }
+        )
+
+    @routes.post("/api/export-csv")
+    async def api_export_csv_to_chat(request: web.Request) -> web.Response:
+        session: AsyncSession = request["session"]
+        auth_user: AuthenticatedWebUser = request["auth_user"]
+        i18n: I18nCatalog = request.app[I18N_KEY]
+        bot: Bot | None = request.app.get(BOT_KEY)
+
+        db_user, db_shop = await get_user_and_shop(session, auth_user.telegram_id)
+        lang = db_user.language if db_user is not None else DEFAULT_LANG
+        if db_shop is None:
+            return _json_error(403, i18n, lang, "err_customer_not_found")
+
+        t = i18n.translator(lang)
+        now_dt = utcnow()
+        filename, csv_bytes = await generate_shop_ledger_csv_bytes(
+            session, db_shop, lang=lang, t=t, now=now_dt
+        )
+
+        if bot is not None:
+            await bot.send_document(
+                chat_id=auth_user.telegram_id,
+                document=BufferedInputFile(csv_bytes, filename=filename),
+                caption=t(
+                    "export_csv_caption",
+                    shop_name=db_shop.name,
+                    date=format_date_for_lang(now_dt, lang),
+                ),
+            )
+            return web.json_response(
+                {
+                    "ok": True,
+                    "delivery": "telegram_chat",
+                    "filename": filename,
+                    "message": t("cb_export_sent_toast"),
+                }
+            )
+
+        return web.json_response(
+            {
+                "ok": True,
+                "delivery": "inline_base64",
+                "filename": filename,
+                "csv_base64": base64.b64encode(csv_bytes).decode("ascii"),
+                "message": t("cb_export_sent_toast"),
+            }
+        )
+
+    @routes.get("/api/export-csv")
+    async def api_download_csv(request: web.Request) -> web.Response:
+        session: AsyncSession = request["session"]
+        auth_user: AuthenticatedWebUser = request["auth_user"]
+        i18n: I18nCatalog = request.app[I18N_KEY]
+
+        db_user, db_shop = await get_user_and_shop(session, auth_user.telegram_id)
+        lang = db_user.language if db_user is not None else DEFAULT_LANG
+        if db_shop is None:
+            return _json_error(403, i18n, lang, "err_customer_not_found")
+
+        t = i18n.translator(lang)
+        filename, csv_bytes = await generate_shop_ledger_csv_bytes(
+            session, db_shop, lang=lang, t=t
+        )
+        return web.Response(
+            body=csv_bytes,
+            content_type="text/csv",
+            charset="utf-8",
+            headers={
+                "Content-Disposition": f'attachment; filename="{filename}"',
+                "Cache-Control": "no-store",
+            },
         )
 
     @routes.get("/api/my-tabs/{customer_id:\\d+}")

@@ -9,7 +9,7 @@
   "err_shop_name_non_text": "Please send your shop name as text.",
   "err_shop_name_short": "Please enter a valid shop name (at least 2 characters).",
   "err_shop_name_long": "That name is too long. Please keep it under 60 characters.",
-  "onboarding_complete": "🎉 All set! \"{shop_name}\" is ready.\n\nUse the buttons below to get started:",
+  "onboarding_complete": "🎉 All set! \"{shop_name}\" is ready.\n\n💡 Tip: To bring over existing paper-notebook balances, tap \"📒 Opening Balance\" when recording each customer's initial credit.\n\nUse the buttons below to get started:",
   "shop_renamed": "✅ Shop name updated to \"{shop_name}\".",
   "home_dashboard": "🏪 {shop_name}\n\nWhat would you like to do? Tap a button below:",
   "btn_record_credit": "➕ Record Credit",
@@ -224,5 +224,18 @@
   "wa_switch_to_my_tabs": "🧾 My Tabs",
   "wa_switch_to_my_shop": "🏪 My Shop",
   "wa_open_new_shop": "🏪 Create My Own Shop",
-  "wa_settled_zero": "Settled"
+  "wa_settled_zero": "Settled",
+  "wa_onboarding_tip": "💡 Tip: Moving from a paper notebook? Don't re-enter months of old items—just record 1 lump sum per customer using the \"📒 Opening Balance\" chip!",
+  "btn_opening_balance_chip": "📒 Opening Balance",
+  "note_opening_balance": "Opening balance",
+  "btn_export_csv": "📥 Send My Book (Excel/CSV)",
+  "export_csv_caption": "📥 Full credit book export for \"{shop_name}\" ({date}).\nOpens in Excel or Google Sheets—forward to Saved Messages for safekeeping.",
+  "cb_export_sent_toast": "📥 Sent your ledger file in Telegram chat ✅",
+  "csv_shop_label": "Shop",
+  "csv_export_date_label": "Export Date",
+  "csv_section_customers": "Customer Balances Summary",
+  "csv_col_phone": "Phone",
+  "csv_col_telegram_link": "Telegram Link",
+  "csv_section_ledger": "Complete Credit & Payment Ledger",
+  "csv_col_time_eat": "Time (EAT)"
 }

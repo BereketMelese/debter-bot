@@ -9,7 +9,7 @@
   "err_shop_name_non_text": "እባክዎ የሱቅዎን ስም በጽሁፍ ይጻፉ።",
   "err_shop_name_short": "እባክዎ ትክክለኛ የሱቅ ስም ይጻፉ (ቢያንስ 2 ፊደላት)።",
   "err_shop_name_long": "የሱቅ ስሙ በጣም ረጅም ነው። እባክዎ ከ60 ፊደላት ያልበለጠ ስም ይጻፉ።",
-  "onboarding_complete": "🎉 እንኳን ደስ አለዎት! «{shop_name}» ተመዝግቧል።\n\nከታች ያሉትን ቁልፎች በመጫን ስራ መጀመር ይችላሉ፦",
+  "onboarding_complete": "🎉 እንኳን ደስ አለዎት! «{shop_name}» ተመዝግቧል።\n\n💡 ምክር፦ በወረቀት ደብተር ላይ የነበረ ዕዳ ለማስገባት ዱቤ ሲመዘግቡ «📒 የቀድሞ ደብተር ቀሪ» የሚለውን ቁልፍ ይጫኑ።\n\nከታች ያሉትን ቁልፎች በመጫን ስራ መጀመር ይችላሉ፦",
   "shop_renamed": "✅ የሱቅዎ ስም ወደ «{shop_name}» ተቀይሯል።",
   "home_dashboard": "🏪 {shop_name}\n\nምን መመዝገብ ይፈልጋሉ? ከታች ካሉት ቁልፎች ይምረጡ፦",
   "btn_record_credit": "➕ ዱቤ መዝግብ",
@@ -224,5 +224,18 @@
   "wa_switch_to_my_tabs": "🧾 የእኔ ዱቤ",
   "wa_switch_to_my_shop": "🏪 የእኔ ሱቅ",
   "wa_open_new_shop": "🏪 የራሴን ሱቅ ልክፈት",
-  "wa_settled_zero": "ዕዳ የለበትም"
+  "wa_settled_zero": "ዕዳ የለበትም",
+  "wa_onboarding_tip": "💡 ምክር፦ የወረቀት ደብተር ካለዎት የድሮ ዝርዝር ዕቃዎችን አንድ በአንድ መጻፍ አያስፈልግም — ለእያንዳንዱ ደንበኛ ጠቅላላ ቀሪውን ብቻ «📒 የቀድሞ ደብተር ቀሪ» ብለው በአንድ ጊዜ ይመዝግቡ!",
+  "btn_opening_balance_chip": "📒 የቀድሞ ደብተር ቀሪ",
+  "note_opening_balance": "የቀድሞ ደብተር ቀሪ",
+  "btn_export_csv": "📥 ደብተሬን በፋይል ላክልኝ (Excel/CSV)",
+  "export_csv_caption": "📥 የ«{shop_name}» ሙሉ የዱቤ ደብተር ፋይል ({date})።\nበExcel ወይም Google Sheets መክፈት ይችላሉ፤ ለመጠባበቂያም (Saved Messages) ያስቀምጡት።",
+  "cb_export_sent_toast": "📥 የደብተርዎ ፋይል በቴሌግራም ቻት ተልኳል ✅",
+  "csv_shop_label": "ሱቅ",
+  "csv_export_date_label": "ቀን",
+  "csv_section_customers": "የደንበኞች ቀሪ ሂሳብ ማጠቃለያ",
+  "csv_col_phone": "ስልክ",
+  "csv_col_telegram_link": "ቴሌግራም ግንኙነት",
+  "csv_section_ledger": "ሙሉ የዱቤ እና የክፍያ ታሪክ",
+  "csv_col_time_eat": "ሰዓት (EAT)"
 }

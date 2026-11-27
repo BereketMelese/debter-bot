@@ -11,6 +11,7 @@ from aiogram.methods import (
     EditMessageReplyMarkup,
     EditMessageText,
     GetMe,
+    SendDocument,
     SendMessage,
     SendPhoto,
     TelegramMethod,
@@ -84,6 +85,11 @@ class RecordingBotSession(BaseSession):
             raw = self._fake_message(target_chat, method.text)
             return Message.model_validate(raw)
         if isinstance(method, SendPhoto):
+            target_chat = int(method.chat_id)
+            raw = self._fake_message(target_chat, method.caption or "")
+            raw["caption"] = method.caption or ""
+            return Message.model_validate(raw)
+        if isinstance(method, SendDocument):
             target_chat = int(method.chat_id)
             raw = self._fake_message(target_chat, method.caption or "")
             raw["caption"] = method.caption or ""
@@ -204,6 +210,9 @@ class BotHarness:
 
     def sent_photos(self) -> list[SendPhoto]:
         return [c for c in self.api.calls if isinstance(c, SendPhoto)]
+
+    def sent_documents(self) -> list[SendDocument]:
+        return [c for c in self.api.calls if isinstance(c, SendDocument)]
 
     def edited_messages(self) -> list[EditMessageText]:
         return [c for c in self.api.calls if isinstance(c, EditMessageText)]

@@ -6,7 +6,7 @@ from typing import Callable
 
 from aiogram import Bot, F, Router
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import BufferedInputFile, CallbackQuery, Message
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.bot.handlers.onboarding import render_settings_panel_text, safe_edit_text
@@ -14,9 +14,11 @@ from app.bot.keyboards.onboarding import (
     cancel_inline_keyboard,
     settings_inline_keyboard,
 )
+from app.config import Settings
 from app.db.models import Customer, Shop, TelegramUser, utcnow
 from app.i18n import DEFAULT_LANG, I18nCatalog, catalog
 from app.services.customers import get_shop_customer
+from app.services.export import generate_shop_ledger_csv_bytes
 from app.services.summary import (
     DailySummaryStats,
     ReminderDomainError,
@@ -199,6 +201,7 @@ async def cb_toggle_daily_summary(
     callback: CallbackQuery,
     session: AsyncSession,
     db_shop: Shop | None,
+    settings: Settings,
     t: Callable[..., str],
 ) -> None:
     if db_shop is None:
@@ -214,9 +217,39 @@ async def cb_toggle_daily_summary(
     await safe_edit_text(
         msg,
         text=render_settings_panel_text(updated_shop, t),
-        reply_markup=settings_inline_keyboard(t, updated_shop.daily_summary_enabled),
+        reply_markup=settings_inline_keyboard(
+            t, updated_shop.daily_summary_enabled, settings.webapp_public_url
+        ),
     )
     await callback.answer(t("cb_summary_toggled"))
+
+
+async def cb_export_ledger_csv(
+    callback: CallbackQuery,
+    bot: Bot,
+    session: AsyncSession,
+    db_shop: Shop | None,
+    lang: str,
+    t: Callable[..., str],
+) -> None:
+    if db_shop is None:
+        await callback.answer(t("cb_already_processed"))
+        return
+
+    now_dt = utcnow()
+    filename, csv_bytes = await generate_shop_ledger_csv_bytes(
+        session, db_shop, lang=lang, t=t, now=now_dt
+    )
+    await bot.send_document(
+        chat_id=callback.from_user.id,
+        document=BufferedInputFile(csv_bytes, filename=filename),
+        caption=t(
+            "export_csv_caption",
+            shop_name=db_shop.name,
+            date=format_date_for_lang(now_dt, lang),
+        ),
+    )
+    await callback.answer(t("cb_export_sent_toast"), show_alert=True)
 
 
 async def run_daily_summary_tick(
@@ -289,5 +322,8 @@ def build_summary_router() -> Router:
     router.callback_query.register(cb_todays_summary, F.data == "sum:today")
     router.callback_query.register(
         cb_toggle_daily_summary, F.data == "st:toggle_summary"
+    )
+    router.callback_query.register(
+        cb_export_ledger_csv, F.data == "st:export_csv"
     )
     return router

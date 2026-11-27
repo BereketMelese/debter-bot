@@ -397,6 +397,9 @@ async def cb_save_credit_without_note(
         await callback.answer(t("cb_already_processed"))
         return
 
+    is_opening_bal = callback.data.startswith("led:save_ob:")
+    chosen_note = t("note_opening_balance") if is_opening_bal else None
+
     try:
         entry, customer, created = await record_ledger_entry(
             session,
@@ -405,7 +408,7 @@ async def cb_save_credit_without_note(
             entry_type="credit",
             amount_santim=amount_santim,
             idempotency_key=f"btn_cr:{db_shop.id}:{cid}:{nonce}",
-            note=None,
+            note=chosen_note,
         )
     except LedgerDomainError as exc:
         await state.clear()
@@ -876,7 +879,8 @@ def build_ledger_router() -> Router:
         cb_select_customer_for_payment, F.data.startswith("led:pay:")
     )
     router.callback_query.register(
-        cb_save_credit_without_note, F.data.startswith("led:save_cr:")
+        cb_save_credit_without_note,
+        F.data.startswith(("led:save_cr:", "led:save_ob:")),
     )
     router.callback_query.register(
         cb_pay_full_balance, F.data.startswith("led:pay_full:")

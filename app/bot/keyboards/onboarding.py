@@ -101,6 +101,12 @@ def settings_inline_keyboard(
         [
             [
                 InlineKeyboardButton(
+                    text=t("btn_export_csv"),
+                    callback_data="st:export_csv",
+                )
+            ],
+            [
+                InlineKeyboardButton(
                     text=toggle_summary_text,
                     callback_data="st:toggle_summary",
                 )

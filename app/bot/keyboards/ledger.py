@@ -110,6 +110,12 @@ def credit_note_keyboard(t: Callable[..., str], nonce: str) -> InlineKeyboardMar
             ],
             [
                 InlineKeyboardButton(
+                    text=t("btn_opening_balance_chip"),
+                    callback_data=f"led:save_ob:{nonce}",
+                )
+            ],
+            [
+                InlineKeyboardButton(
                     text=t("btn_cancel"),
                     callback_data="nav:cancel",
                 )

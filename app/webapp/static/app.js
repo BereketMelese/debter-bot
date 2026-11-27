@@ -525,8 +525,16 @@ function renderOwnerDashboardTab() {
     `
       : "";
 
+  const onboardingTipBanner =
+    ins.total_customers === 0
+      ? `<div class="kpi-card" style="margin-bottom:12px;border-left:4px solid var(--primary);font-size:13px;line-height:1.45">
+           ${esc(t("wa_onboarding_tip"))}
+         </div>`
+      : "";
+
   return `
     ${disputeAlert}
+    ${onboardingTipBanner}
 
     <!-- Hero Total Receivable Banner -->
     <div class="hero-card">
@@ -882,6 +890,7 @@ function renderOwnerSettingsTab() {
       ${esc(t("settings_panel", { shop_name: shop.name, summary_status: sumStatus }))}
     </div>
     <div style="display:grid;gap:10px">
+      <button class="btn btn-primary btn-block" data-action="export-csv" ${state.busy ? "disabled" : ""}>${esc(t("btn_export_csv"))}</button>
       <button class="btn btn-outline btn-block" data-action="toggle-summary">${esc(toggleBtnText)}</button>
       <button class="btn btn-outline btn-block" data-action="toggle-lang">${esc(t("btn_switch_lang"))}</button>
       <button class="btn btn-outline btn-block" data-action="open-rename-shop">${esc(t("btn_rename_shop"))}</button>
@@ -955,6 +964,14 @@ function renderSheet() {
           )}">${esc(t("btn_pay_full", { amount: c.balance_etb, currency: t("currency_etb") }))}</button>`
         : "";
 
+    const openingBalChip = isCredit
+      ? `<div style="margin-bottom:8px">
+           <button type="button" class="pill-btn" data-action="fill-opening-balance">
+             ${esc(t("btn_opening_balance_chip"))}
+           </button>
+         </div>`
+      : "";
+
     return `
       <div class="sheet-backdrop" data-action="backdrop-close">
         <div class="sheet">
@@ -979,6 +996,7 @@ function renderSheet() {
               required
             />
             ${calcPreview}
+            ${openingBalChip}
             <input
               class="field-input"
               id="entry-note-input"
@@ -1593,6 +1611,15 @@ document.addEventListener("click", async (ev) => {
     }
     return;
   }
+  if (action === "fill-opening-balance" && state.sheet) {
+    const obText = t("note_opening_balance");
+    state.sheet.noteRaw = obText;
+    const noteInp = document.getElementById("entry-note-input");
+    if (noteInp) noteInp.value = obText;
+    const amtInp = document.getElementById("entry-amount-input");
+    if (amtInp && !amtInp.value.trim()) amtInp.focus();
+    return;
+  }
   if (action === "fill-full-pay" && state.sheet) {
     state.sheet.amountRaw = btn.dataset.amount;
     await submitEntry({ confirmOverpayment: false });
@@ -1699,6 +1726,19 @@ document.addEventListener("click", async (ev) => {
     if (state.customerDetail) {
       await openCustomerDetailPage(state.customerDetail.cid, state.customerDetail.filter);
     }
+    return;
+  }
+  if (action === "export-csv") {
+    state.busy = true;
+    renderApp();
+    const res = await apiFetch("/api/export-csv", { method: "POST" });
+    state.busy = false;
+    renderApp();
+    if (!res.ok) {
+      showToast(res.data.message || "Error");
+      return;
+    }
+    showToast(res.data.message || t("cb_export_sent_toast"));
     return;
   }
   if (action === "toggle-summary") {
