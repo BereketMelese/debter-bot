@@ -9,6 +9,7 @@ from aiogram.utils.token import TokenValidationError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.bot.handlers.customers import build_customers_router
+from app.bot.handlers.helpers import build_helpers_router
 from app.bot.handlers.ledger import build_ledger_router
 from app.bot.handlers.lists import build_lists_router
 from app.bot.handlers.onboarding import build_onboarding_router
@@ -48,6 +49,7 @@ def create_dispatcher(
     dp.callback_query.outer_middleware(db_i18n_mw)
 
     dp.include_router(build_onboarding_router())
+    dp.include_router(build_helpers_router())
     dp.include_router(build_customers_router())
     dp.include_router(build_ledger_router())
     dp.include_router(build_lists_router())

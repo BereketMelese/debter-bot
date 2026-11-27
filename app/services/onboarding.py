@@ -4,7 +4,7 @@ import unicodedata
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import Shop, TelegramUser, utcnow
+from app.db.models import Shop, ShopHelper, TelegramUser, utcnow
 from app.i18n import DEFAULT_LANG, SUPPORTED_LANGS
 
 MIN_SHOP_NAME_LEN = 2
@@ -39,14 +39,35 @@ def validate_shop_name(raw: str) -> str:
     return cleaned
 
 
+async def get_user_shop_and_role(
+    session: AsyncSession, telegram_id: int
+) -> tuple[TelegramUser | None, Shop | None, str | None]:
+    """Return (user, shop, role) where role is 'owner', 'helper', or None."""
+    user = await session.get(TelegramUser, telegram_id)
+    if user is None:
+        return None, None, None
+
+    owned_stmt = select(Shop).where(Shop.owner_telegram_id == telegram_id)
+    owned_shop = (await session.execute(owned_stmt)).scalar_one_or_none()
+    if owned_shop is not None:
+        return user, owned_shop, "owner"
+
+    helper_stmt = (
+        select(Shop)
+        .join(ShopHelper, ShopHelper.shop_id == Shop.id)
+        .where(ShopHelper.telegram_id == telegram_id)
+    )
+    helper_shop = (await session.execute(helper_stmt)).scalar_one_or_none()
+    if helper_shop is not None:
+        return user, helper_shop, "helper"
+
+    return user, None, None
+
+
 async def get_user_and_shop(
     session: AsyncSession, telegram_id: int
 ) -> tuple[TelegramUser | None, Shop | None]:
-    user = await session.get(TelegramUser, telegram_id)
-    if user is None:
-        return None, None
-    stmt = select(Shop).where(Shop.owner_telegram_id == telegram_id)
-    shop = (await session.execute(stmt)).scalar_one_or_none()
+    user, shop, _ = await get_user_shop_and_role(session, telegram_id)
     return user, shop
 
 
@@ -93,6 +114,14 @@ async def create_or_rename_shop(
 ) -> tuple[Shop, bool]:
     """Create or rename the owner's shop. Returns (shop, created_new)."""
     clean_name = validate_shop_name(raw_name)
+
+    helper_link = (
+        await session.execute(
+            select(ShopHelper.id).where(ShopHelper.telegram_id == telegram_id)
+        )
+    ).scalar_one_or_none()
+    if helper_link is not None:
+        raise ShopNameValidationError("err_helper_must_leave_first")
 
     user = await session.get(TelegramUser, telegram_id)
     if user is None:

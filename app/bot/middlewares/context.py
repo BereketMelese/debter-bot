@@ -7,7 +7,7 @@ from aiogram.types import CallbackQuery, Message, TelegramObject
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.i18n import DEFAULT_LANG, I18nCatalog
-from app.services.onboarding import get_user_and_shop
+from app.services.onboarding import get_user_shop_and_role
 from app.services.optin import count_linked_shops_for_user
 
 MAX_LOCK_CACHE_SIZE = 2048
@@ -75,9 +75,12 @@ class DbAndI18nMiddleware(BaseMiddleware):
         async with self._session_factory() as session:
             db_user = None
             db_shop = None
+            shop_role: str | None = None
             has_linked_tabs = False
             if tg_user is not None:
-                db_user, db_shop = await get_user_and_shop(session, tg_user.id)
+                db_user, db_shop, shop_role = await get_user_shop_and_role(
+                    session, tg_user.id
+                )
                 has_linked_tabs = (
                     await count_linked_shops_for_user(session, tg_user.id)
                 ) > 0
@@ -86,6 +89,8 @@ class DbAndI18nMiddleware(BaseMiddleware):
             data["session"] = session
             data["db_user"] = db_user
             data["db_shop"] = db_shop
+            data["shop_role"] = shop_role
+            data["is_shop_owner"] = shop_role == "owner"
             data["has_linked_tabs"] = has_linked_tabs
             data["lang"] = lang
             data["i18n"] = self._catalog

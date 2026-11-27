@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.bot.keyboards.onboarding import (
     cancel_inline_keyboard,
+    helper_settings_inline_keyboard,
     home_reply_keyboard,
     language_keyboard,
     mini_app_launch_keyboard,
@@ -122,6 +123,16 @@ async def cmd_start(
     if command.args and command.args.startswith("inv_"):
         token = command.args[4:].strip()
         await handle_deep_link_invite(
+            message, token=token, session=session, lang=lang, t=t
+        )
+        return
+
+    # Deep-link helper / spouse invite (/start stf_<token>)
+    if command.args and command.args.startswith("stf_"):
+        from app.bot.handlers.helpers import handle_deep_link_helper_invite
+
+        token = command.args[4:].strip()
+        await handle_deep_link_helper_invite(
             message, token=token, session=session, lang=lang, t=t
         )
         return
@@ -314,6 +325,7 @@ async def cb_open_settings(
     callback: CallbackQuery,
     state: FSMContext,
     db_shop: Shop | None,
+    is_shop_owner: bool,
     settings: Settings,
     t: Callable[..., str],
 ) -> None:
@@ -323,6 +335,17 @@ async def cb_open_settings(
         return
 
     msg = callback.message if isinstance(callback.message, Message) else None
+    if not is_shop_owner:
+        await safe_edit_text(
+            msg,
+            text=t("helper_settings_panel", shop_name=db_shop.name),
+            reply_markup=helper_settings_inline_keyboard(
+                t, settings.webapp_public_url
+            ),
+        )
+        await callback.answer()
+        return
+
     await safe_edit_text(
         msg,
         text=render_settings_panel_text(db_shop, t),
@@ -337,8 +360,10 @@ async def cb_toggle_language(
     callback: CallbackQuery,
     session: AsyncSession,
     db_shop: Shop | None,
+    is_shop_owner: bool,
     has_linked_tabs: bool,
     lang: str,
+    settings: Settings,
     i18n: I18nCatalog,
     t: Callable[..., str],
 ) -> None:
@@ -353,13 +378,22 @@ async def cb_toggle_language(
     new_t = i18n.translator(next_lang)
 
     msg = callback.message if isinstance(callback.message, Message) else None
-    await safe_edit_text(
-        msg,
-        text=render_settings_panel_text(db_shop, new_t),
-        reply_markup=settings_inline_keyboard(
-            new_t, db_shop.daily_summary_enabled
-        ),
-    )
+    if not is_shop_owner:
+        await safe_edit_text(
+            msg,
+            text=new_t("helper_settings_panel", shop_name=db_shop.name),
+            reply_markup=helper_settings_inline_keyboard(
+                new_t, settings.webapp_public_url
+            ),
+        )
+    else:
+        await safe_edit_text(
+            msg,
+            text=render_settings_panel_text(db_shop, new_t),
+            reply_markup=settings_inline_keyboard(
+                new_t, db_shop.daily_summary_enabled, settings.webapp_public_url
+            ),
+        )
     await callback.answer(new_t("cb_language_updated"))
     if msg is not None:
         await msg.answer(
@@ -372,10 +406,14 @@ async def cb_start_rename_shop(
     callback: CallbackQuery,
     state: FSMContext,
     db_shop: Shop | None,
+    is_shop_owner: bool,
     t: Callable[..., str],
 ) -> None:
     if db_shop is None:
         await callback.answer(t("cb_already_processed"))
+        return
+    if not is_shop_owner:
+        await callback.answer(t("err_owner_only_action"), show_alert=True)
         return
 
     current_state = await state.get_state()
@@ -397,11 +435,16 @@ async def msg_rename_shop(
     message: Message,
     state: FSMContext,
     session: AsyncSession,
+    is_shop_owner: bool,
     has_linked_tabs: bool,
     settings: Settings,
     t: Callable[..., str],
 ) -> None:
     if message.from_user is None:
+        return
+    if not is_shop_owner:
+        await state.clear()
+        await message.answer(t("err_owner_only_action"))
         return
     if message.text is None:
         await message.answer(t("err_shop_name_non_text"))

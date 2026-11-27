@@ -11,6 +11,7 @@ Telegram digital credit book for neighbourhood shops, kiosks, pharmacies, and bo
 6. **Reminders & Daily Summary**: 1-tap polite reminders (with 12h anti-spam cooldown + unlinked copyable fallback) and 8:30 PM EAT (`ምሽቱ 2:30`) daily summary on active days.
 7. **Companion Light-Mode Telegram Mini App**: Shared backend & SQLite WAL DB with Dashboard KPIs, searchable History table, itemized Customer Profile table, and `+` counter calculator.
 8. **Paper-Notebook Migration & 1-Tap Excel/CSV Backup**: 1-tap Opening Balance chip (`📒 የቀድሞ ደብተር ቀሪ`), 1-tap UTF-8-BOM `.csv` export sent straight to Telegram chat (`📥 ደብተሬን በፋይል ላክልኝ`), and nightly AES-256 `.gpg` off-server backup sync (`rclone` / `rsync`).
+9. **Helper / Spouse Mode (Add-Only Counter Staff)**: Single-use 24h QR / deep-link (`stf_<token>`) so a spouse or clerk can add customers and record credit/payments from their own Telegram (with `👤` staff attribution), while strictly blocked from deleting/editing customers, voiding/undoing entries, or changing shop settings.
 
 ## Quickstart (Local Development)
 

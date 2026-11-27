@@ -7,7 +7,7 @@ from typing import Any
 from aiohttp import web
 from aiogram import Bot
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
-from aiogram.types import BufferedInputFile
+from aiogram.types import BufferedInputFile, ReplyKeyboardRemove
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -31,6 +31,13 @@ from app.services.customers import (
     validate_customer_name,
 )
 from app.services.export import generate_shop_ledger_csv_bytes
+from app.services.helpers import (
+    HelperDomainError,
+    generate_helper_invite_token,
+    leave_shop_as_helper,
+    list_shop_helpers,
+    remove_shop_helper_by_owner,
+)
 from app.services.ledger import (
     UNDO_WINDOW_SECONDS,
     LedgerDomainError,
@@ -51,6 +58,7 @@ from app.services.onboarding import (
     accept_privacy_notice,
     create_or_rename_shop,
     get_user_and_shop,
+    get_user_shop_and_role,
     upsert_user_language,
 )
 from app.services.optin import (
@@ -121,6 +129,7 @@ def _serialize_history_row(row: ShopHistoryRow, lang: str) -> dict[str, Any]:
         "balance_after_etb": format_etb(abs(row.balance_after_santim)),
         "balance_after_type": _balance_kind(row.balance_after_santim),
         "note": row.note,
+        "recorded_by_name": row.recorded_by_name,
         "confirmation_status": row.confirmation_status,
         "date_label": format_date_for_lang(row.created_at, lang),
         "time_label": format_time_eat(row.created_at),
@@ -149,6 +158,7 @@ def _serialize_ledger_page(
                 "running_balance_etb": format_etb(abs(item.running_balance_santim)),
                 "running_balance_type": _balance_kind(item.running_balance_santim),
                 "note": item.note,
+                "recorded_by_name": item.recorded_by_name,
                 "confirmation_status": item.confirmation_status,
                 "date_label": format_date_for_lang(item.created_at, lang),
                 "time_label": format_time_eat(item.created_at),
@@ -214,7 +224,9 @@ def register_api_routes(app: web.Application) -> None:
         auth_user: AuthenticatedWebUser = request["auth_user"]
         i18n: I18nCatalog = request.app[I18N_KEY]
 
-        db_user, db_shop = await get_user_and_shop(session, auth_user.telegram_id)
+        db_user, db_shop, shop_role = await get_user_shop_and_role(
+            session, auth_user.telegram_id
+        )
         lang = (
             db_user.language
             if db_user is not None
@@ -225,6 +237,7 @@ def register_api_routes(app: web.Application) -> None:
         summary_payload = None
         insights_payload = None
         customers_payload: list[dict[str, Any]] = []
+        helpers_payload: list[dict[str, Any]] = []
 
         if db_shop is not None:
             shop_payload = {
@@ -232,6 +245,15 @@ def register_api_routes(app: web.Application) -> None:
                 "name": db_shop.name,
                 "daily_summary_enabled": db_shop.daily_summary_enabled,
             }
+            if shop_role == "owner":
+                helpers_payload = [
+                    {
+                        "id": h.id,
+                        "display_name": h.display_name,
+                        "added_date": format_date_for_lang(h.added_at, lang),
+                    }
+                    for h in await list_shop_helpers(session, db_shop.id)
+                ]
             stats = await compute_daily_summary(session, db_shop.id)
             summary_payload = {
                 "date_label": format_date_for_lang(stats.reference_dt, lang),
@@ -304,6 +326,8 @@ def register_api_routes(app: web.Application) -> None:
                 },
                 "locales": i18n.export_all(),
                 "shop": shop_payload,
+                "shop_role": shop_role,
+                "helpers": helpers_payload,
                 "summary": summary_payload,
                 "insights": insights_payload,
                 "customers": customers_payload,
@@ -359,7 +383,9 @@ def register_api_routes(app: web.Application) -> None:
         settings: Settings = request.app[SETTINGS_KEY]
         i18n: I18nCatalog = request.app[I18N_KEY]
 
-        db_user, db_shop = await get_user_and_shop(session, auth_user.telegram_id)
+        db_user, db_shop, shop_role = await get_user_shop_and_role(
+            session, auth_user.telegram_id
+        )
         lang = db_user.language if db_user is not None else DEFAULT_LANG
         body = await _parse_json_body(request)
 
@@ -368,6 +394,8 @@ def register_api_routes(app: web.Application) -> None:
             await upsert_user_language(session, auth_user.telegram_id, lang)
 
         if "shop_name" in body and db_shop is not None:
+            if shop_role != "owner":
+                return _json_error(403, i18n, lang, "err_owner_only_action")
             try:
                 db_shop, _ = await create_or_rename_shop(
                     session,
@@ -379,6 +407,8 @@ def register_api_routes(app: web.Application) -> None:
                 return _json_error(400, i18n, lang, exc.i18n_key)
 
         if body.get("toggle_daily_summary") and db_shop is not None:
+            if shop_role != "owner":
+                return _json_error(403, i18n, lang, "err_owner_only_action")
             db_shop = await toggle_shop_daily_summary(session, db_shop.id)
 
         return web.json_response(
@@ -459,10 +489,14 @@ def register_api_routes(app: web.Application) -> None:
         auth_user: AuthenticatedWebUser = request["auth_user"]
         i18n: I18nCatalog = request.app[I18N_KEY]
 
-        db_user, db_shop = await get_user_and_shop(session, auth_user.telegram_id)
+        db_user, db_shop, shop_role = await get_user_shop_and_role(
+            session, auth_user.telegram_id
+        )
         lang = db_user.language if db_user is not None else DEFAULT_LANG
         if db_shop is None:
             return _json_error(403, i18n, lang, "err_customer_not_found")
+        if shop_role != "owner":
+            return _json_error(403, i18n, lang, "err_owner_only_action")
 
         cid = int(request.match_info["customer_id"])
         body = await _parse_json_body(request)
@@ -498,10 +532,14 @@ def register_api_routes(app: web.Application) -> None:
         auth_user: AuthenticatedWebUser = request["auth_user"]
         i18n: I18nCatalog = request.app[I18N_KEY]
 
-        db_user, db_shop = await get_user_and_shop(session, auth_user.telegram_id)
+        db_user, db_shop, shop_role = await get_user_shop_and_role(
+            session, auth_user.telegram_id
+        )
         lang = db_user.language if db_user is not None else DEFAULT_LANG
         if db_shop is None:
             return _json_error(403, i18n, lang, "err_customer_not_found")
+        if shop_role != "owner":
+            return _json_error(403, i18n, lang, "err_owner_only_action")
 
         cid = int(request.match_info["customer_id"])
         deleted_name = await delete_customer(session, db_shop.id, cid)
@@ -515,7 +553,9 @@ def register_api_routes(app: web.Application) -> None:
         auth_user: AuthenticatedWebUser = request["auth_user"]
         i18n: I18nCatalog = request.app[I18N_KEY]
 
-        db_user, db_shop = await get_user_and_shop(session, auth_user.telegram_id)
+        db_user, db_shop, shop_role = await get_user_shop_and_role(
+            session, auth_user.telegram_id
+        )
         lang = db_user.language if db_user is not None else DEFAULT_LANG
         if db_shop is None:
             return _json_error(403, i18n, lang, "err_customer_not_found")
@@ -538,7 +578,9 @@ def register_api_routes(app: web.Application) -> None:
         if ledger_page is None:
             return _json_error(404, i18n, lang, "err_customer_not_found")
 
-        data = _serialize_ledger_page(ledger_page, lang, include_owner_actions=True)
+        data = _serialize_ledger_page(
+            ledger_page, lang, include_owner_actions=(shop_role == "owner")
+        )
         data["ok"] = True
         data["filter"] = entry_filter
         return web.json_response(data)
@@ -683,6 +725,7 @@ def register_api_routes(app: web.Application) -> None:
                 amount_santim=amount_santim,
                 idempotency_key=idem_key,
                 note=clean_note,
+                recorded_by_telegram_id=auth_user.telegram_id,
             )
         except LedgerDomainError as exc:
             return _json_error(400, i18n, lang, exc.i18n_key)
@@ -739,10 +782,14 @@ def register_api_routes(app: web.Application) -> None:
         i18n: I18nCatalog = request.app[I18N_KEY]
         bot: Bot | None = request.app.get(BOT_KEY)
 
-        db_user, db_shop = await get_user_and_shop(session, auth_user.telegram_id)
+        db_user, db_shop, shop_role = await get_user_shop_and_role(
+            session, auth_user.telegram_id
+        )
         lang = db_user.language if db_user is not None else DEFAULT_LANG
         if db_shop is None:
             return _json_error(403, i18n, lang, "err_entry_not_found")
+        if shop_role != "owner":
+            return _json_error(403, i18n, lang, "err_owner_only_action")
 
         entry_id = int(request.match_info["entry_id"])
         try:
@@ -766,10 +813,14 @@ def register_api_routes(app: web.Application) -> None:
         i18n: I18nCatalog = request.app[I18N_KEY]
         bot: Bot | None = request.app.get(BOT_KEY)
 
-        db_user, db_shop = await get_user_and_shop(session, auth_user.telegram_id)
+        db_user, db_shop, shop_role = await get_user_shop_and_role(
+            session, auth_user.telegram_id
+        )
         lang = db_user.language if db_user is not None else DEFAULT_LANG
         if db_shop is None:
             return _json_error(403, i18n, lang, "err_entry_not_found")
+        if shop_role != "owner":
+            return _json_error(403, i18n, lang, "err_owner_only_action")
 
         entry_id = int(request.match_info["entry_id"])
         try:
@@ -859,10 +910,14 @@ def register_api_routes(app: web.Application) -> None:
         auth_user: AuthenticatedWebUser = request["auth_user"]
         i18n: I18nCatalog = request.app[I18N_KEY]
 
-        db_user, db_shop = await get_user_and_shop(session, auth_user.telegram_id)
+        db_user, db_shop, shop_role = await get_user_shop_and_role(
+            session, auth_user.telegram_id
+        )
         lang = db_user.language if db_user is not None else DEFAULT_LANG
         if db_shop is None:
             return _json_error(403, i18n, lang, "err_customer_not_found")
+        if shop_role != "owner":
+            return _json_error(403, i18n, lang, "err_owner_only_action")
 
         cid = int(request.match_info["customer_id"])
         res = await unlink_customer_by_owner(session, db_shop.id, cid)
@@ -954,10 +1009,12 @@ def register_api_routes(app: web.Application) -> None:
         i18n: I18nCatalog = request.app[I18N_KEY]
         bot: Bot | None = request.app.get(BOT_KEY)
 
-        db_user, db_shop = await get_user_and_shop(session, auth_user.telegram_id)
+        db_user, db_shop, shop_role = await get_user_shop_and_role(
+            session, auth_user.telegram_id
+        )
         lang = db_user.language if db_user is not None else DEFAULT_LANG
-        if db_shop is None:
-            return _json_error(403, i18n, lang, "err_customer_not_found")
+        if db_shop is None or shop_role != "owner":
+            return _json_error(403, i18n, lang, "err_owner_only_action")
 
         t = i18n.translator(lang)
         now_dt = utcnow()
@@ -1000,10 +1057,12 @@ def register_api_routes(app: web.Application) -> None:
         auth_user: AuthenticatedWebUser = request["auth_user"]
         i18n: I18nCatalog = request.app[I18N_KEY]
 
-        db_user, db_shop = await get_user_and_shop(session, auth_user.telegram_id)
+        db_user, db_shop, shop_role = await get_user_shop_and_role(
+            session, auth_user.telegram_id
+        )
         lang = db_user.language if db_user is not None else DEFAULT_LANG
-        if db_shop is None:
-            return _json_error(403, i18n, lang, "err_customer_not_found")
+        if db_shop is None or shop_role != "owner":
+            return _json_error(403, i18n, lang, "err_owner_only_action")
 
         t = i18n.translator(lang)
         filename, csv_bytes = await generate_shop_ledger_csv_bytes(
@@ -1017,6 +1076,139 @@ def register_api_routes(app: web.Application) -> None:
                 "Content-Disposition": f'attachment; filename="{filename}"',
                 "Cache-Control": "no-store",
             },
+        )
+
+    @routes.post("/api/helpers/invite")
+    async def api_invite_helper(request: web.Request) -> web.Response:
+        session: AsyncSession = request["session"]
+        auth_user: AuthenticatedWebUser = request["auth_user"]
+        i18n: I18nCatalog = request.app[I18N_KEY]
+        bot: Bot | None = request.app.get(BOT_KEY)
+
+        db_user, db_shop, shop_role = await get_user_shop_and_role(
+            session, auth_user.telegram_id
+        )
+        lang = db_user.language if db_user is not None else DEFAULT_LANG
+        if db_shop is None or shop_role != "owner":
+            return _json_error(403, i18n, lang, "err_owner_only_action")
+
+        try:
+            token = await generate_helper_invite_token(session, db_shop.id)
+        except HelperDomainError as exc:
+            return _json_error(400, i18n, lang, exc.i18n_key)
+
+        bot_username = "debter_bot"
+        if bot is not None:
+            try:
+                me = await bot.get_me()
+                if me.username:
+                    bot_username = me.username
+            except Exception:
+                pass
+
+        deep_link = f"https://t.me/{bot_username}?start=stf_{token}"
+        png_bytes = generate_qr_png_bytes(deep_link)
+        qr_data_url = "data:image/png;base64," + base64.b64encode(png_bytes).decode(
+            "ascii"
+        )
+        t = i18n.translator(lang)
+        forward_text = t(
+            "helper_invite_forward_snippet",
+            shop_name=db_shop.name,
+            deep_link=deep_link,
+        )
+        return web.json_response(
+            {
+                "ok": True,
+                "deep_link": deep_link,
+                "qr_data_url": qr_data_url,
+                "forward_text": forward_text,
+            }
+        )
+
+    @routes.delete("/api/helpers/{helper_id:\\d+}")
+    async def api_remove_helper(request: web.Request) -> web.Response:
+        session: AsyncSession = request["session"]
+        auth_user: AuthenticatedWebUser = request["auth_user"]
+        i18n: I18nCatalog = request.app[I18N_KEY]
+        bot: Bot | None = request.app.get(BOT_KEY)
+
+        db_user, db_shop, shop_role = await get_user_shop_and_role(
+            session, auth_user.telegram_id
+        )
+        lang = db_user.language if db_user is not None else DEFAULT_LANG
+        if db_shop is None or shop_role != "owner":
+            return _json_error(403, i18n, lang, "err_owner_only_action")
+
+        hid = int(request.match_info["helper_id"])
+        removed = await remove_shop_helper_by_owner(session, db_shop.id, hid)
+        if removed is None:
+            return _json_error(404, i18n, lang, "cb_already_processed")
+
+        if bot is not None:
+            h_user = await session.get(TelegramUser, removed.telegram_id)
+            h_lang = h_user.language if h_user is not None else DEFAULT_LANG
+            h_t = i18n.translator(h_lang)
+            try:
+                await bot.send_message(
+                    chat_id=removed.telegram_id,
+                    text=h_t("helper_removed_notif", shop_name=db_shop.name),
+                    reply_markup=ReplyKeyboardRemove(),
+                )
+            except (TelegramBadRequest, TelegramForbiddenError):
+                pass
+
+        t = i18n.translator(lang)
+        return web.json_response(
+            {
+                "ok": True,
+                "message": t("cb_helper_removed_toast", name=removed.display_name),
+            }
+        )
+
+    @routes.post("/api/helpers/leave")
+    async def api_helper_leave(request: web.Request) -> web.Response:
+        session: AsyncSession = request["session"]
+        auth_user: AuthenticatedWebUser = request["auth_user"]
+        i18n: I18nCatalog = request.app[I18N_KEY]
+        bot: Bot | None = request.app.get(BOT_KEY)
+
+        db_user, _, shop_role = await get_user_shop_and_role(
+            session, auth_user.telegram_id
+        )
+        lang = db_user.language if db_user is not None else DEFAULT_LANG
+        if shop_role != "helper":
+            return _json_error(400, i18n, lang, "cb_already_processed")
+
+        left = await leave_shop_as_helper(session, auth_user.telegram_id)
+        if left is None:
+            return _json_error(400, i18n, lang, "cb_already_processed")
+
+        helper, shop = left
+        if bot is not None:
+            owner_user = await session.get(TelegramUser, shop.owner_telegram_id)
+            owner_lang = (
+                owner_user.language if owner_user is not None else DEFAULT_LANG
+            )
+            owner_t = i18n.translator(owner_lang)
+            try:
+                await bot.send_message(
+                    chat_id=shop.owner_telegram_id,
+                    text=owner_t(
+                        "owner_notified_helper_left",
+                        name=helper.display_name,
+                        shop_name=shop.name,
+                    ),
+                )
+            except (TelegramBadRequest, TelegramForbiddenError):
+                pass
+
+        t = i18n.translator(lang)
+        return web.json_response(
+            {
+                "ok": True,
+                "message": t("helper_left_done", shop_name=shop.name),
+            }
         )
 
     @routes.get("/api/my-tabs/{customer_id:\\d+}")

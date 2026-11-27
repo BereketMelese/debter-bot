@@ -69,6 +69,12 @@ class Shop(Base):
         SmallInteger, nullable=False, default=30
     )
     last_summary_eat_date: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    helper_invite_token: Mapped[str | None] = mapped_column(
+        String(64), unique=True, nullable=True
+    )
+    helper_invite_created_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow
     )
@@ -80,6 +86,9 @@ class Shop(Base):
     customers: Mapped[list["Customer"]] = relationship(
         back_populates="shop", cascade="all, delete-orphan"
     )
+    helpers: Mapped[list["ShopHelper"]] = relationship(
+        back_populates="shop", cascade="all, delete-orphan"
+    )
 
     __table_args__ = (
         Index(
@@ -88,6 +97,31 @@ class Shop(Base):
             "last_summary_eat_date",
         ),
     )
+
+
+class ShopHelper(Base):
+    """Add-only counter staff (spouse / sibling / clerk) linked to a shop."""
+
+    __tablename__ = "shop_helpers"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    shop_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("shops.id", ondelete="CASCADE"), nullable=False
+    )
+    telegram_id: Mapped[int] = mapped_column(
+        BigInteger,
+        ForeignKey("telegram_users.telegram_id", ondelete="CASCADE"),
+        unique=True,
+        nullable=False,
+    )
+    display_name: Mapped[str] = mapped_column(String(80), nullable=False)
+    added_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+
+    shop: Mapped["Shop"] = relationship(back_populates="helpers")
+
+    __table_args__ = (Index("ix_shop_helpers_shop_id", "shop_id"),)
 
 
 class Customer(Base):
@@ -172,6 +206,9 @@ class LedgerEntry(Base):
     )
     void_reason: Mapped[str | None] = mapped_column(String(32), nullable=True)
     customer_notif_msg_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    recorded_by_telegram_id: Mapped[int | None] = mapped_column(
+        BigInteger, nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow
     )

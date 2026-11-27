@@ -256,6 +256,7 @@ async def cb_skip_phone(
     state: FSMContext,
     session: AsyncSession,
     db_shop: Shop | None,
+    is_shop_owner: bool,
     t: Callable[..., str],
 ) -> None:
     if db_shop is None:
@@ -290,7 +291,9 @@ async def cb_skip_phone(
     await safe_edit_text(
         msg,
         text=card,
-        reply_markup=customer_card_keyboard(t, customer.id),
+        reply_markup=customer_card_keyboard(
+            t, customer.id, is_shop_owner=is_shop_owner
+        ),
     )
     await callback.answer()
 
@@ -300,6 +303,7 @@ async def msg_new_customer_phone(
     state: FSMContext,
     session: AsyncSession,
     db_shop: Shop | None,
+    is_shop_owner: bool,
     t: Callable[..., str],
 ) -> None:
     if db_shop is None:
@@ -347,7 +351,9 @@ async def msg_new_customer_phone(
     card = f"{t('customer_created', name=customer.display_name)}\n\n{_render_customer_card_text(customer, t)}"
     await message.answer(
         card,
-        reply_markup=customer_card_keyboard(t, customer.id),
+        reply_markup=customer_card_keyboard(
+            t, customer.id, is_shop_owner=is_shop_owner
+        ),
     )
 
 
@@ -356,6 +362,7 @@ async def cb_open_customer(
     state: FSMContext,
     session: AsyncSession,
     db_shop: Shop | None,
+    is_shop_owner: bool,
     lang: str,
     t: Callable[..., str],
 ) -> None:
@@ -375,7 +382,9 @@ async def cb_open_customer(
 
     await state.clear()
     await state.set_state(CustomerStates.browsing_customers)
-    text, kb = render_customer_ledger_view(ledger_page, lang=lang, t=t)
+    text, kb = render_customer_ledger_view(
+        ledger_page, lang=lang, t=t, is_shop_owner=is_shop_owner
+    )
     msg = callback.message if isinstance(callback.message, Message) else None
     await safe_edit_text(msg, text=text, reply_markup=kb)
     await callback.answer()
@@ -386,10 +395,14 @@ async def cb_edit_customer_menu(
     state: FSMContext,
     session: AsyncSession,
     db_shop: Shop | None,
+    is_shop_owner: bool,
     t: Callable[..., str],
 ) -> None:
     if db_shop is None or callback.data is None:
         await callback.answer(t("cb_already_processed"))
+        return
+    if not is_shop_owner:
+        await callback.answer(t("err_owner_only_action"), show_alert=True)
         return
 
     raw_id = callback.data.rsplit(":", 1)[-1]
@@ -417,10 +430,14 @@ async def cb_start_edit_name(
     state: FSMContext,
     session: AsyncSession,
     db_shop: Shop | None,
+    is_shop_owner: bool,
     t: Callable[..., str],
 ) -> None:
     if db_shop is None or callback.data is None:
         await callback.answer(t("cb_already_processed"))
+        return
+    if not is_shop_owner:
+        await callback.answer(t("err_owner_only_action"), show_alert=True)
         return
 
     raw_id = callback.data.rsplit(":", 1)[-1]
@@ -449,9 +466,14 @@ async def msg_save_edited_name(
     state: FSMContext,
     session: AsyncSession,
     db_shop: Shop | None,
+    is_shop_owner: bool,
     t: Callable[..., str],
 ) -> None:
     if db_shop is None:
+        return
+    if not is_shop_owner:
+        await state.clear()
+        await message.answer(t("err_owner_only_action"))
         return
     if message.text is None:
         await message.answer(t("err_customer_name_non_text"))
@@ -487,10 +509,14 @@ async def cb_start_edit_phone(
     state: FSMContext,
     session: AsyncSession,
     db_shop: Shop | None,
+    is_shop_owner: bool,
     t: Callable[..., str],
 ) -> None:
     if db_shop is None or callback.data is None:
         await callback.answer(t("cb_already_processed"))
+        return
+    if not is_shop_owner:
+        await callback.answer(t("err_owner_only_action"), show_alert=True)
         return
 
     raw_id = callback.data.rsplit(":", 1)[-1]
@@ -521,10 +547,14 @@ async def cb_clear_customer_phone(
     state: FSMContext,
     session: AsyncSession,
     db_shop: Shop | None,
+    is_shop_owner: bool,
     t: Callable[..., str],
 ) -> None:
     if db_shop is None or callback.data is None:
         await callback.answer(t("cb_already_processed"))
+        return
+    if not is_shop_owner:
+        await callback.answer(t("err_owner_only_action"), show_alert=True)
         return
 
     raw_id = callback.data.rsplit(":", 1)[-1]
@@ -556,9 +586,14 @@ async def msg_save_edited_phone(
     state: FSMContext,
     session: AsyncSession,
     db_shop: Shop | None,
+    is_shop_owner: bool,
     t: Callable[..., str],
 ) -> None:
     if db_shop is None:
+        return
+    if not is_shop_owner:
+        await state.clear()
+        await message.answer(t("err_owner_only_action"))
         return
 
     raw_phone: str | None = None
@@ -603,10 +638,14 @@ async def cb_ask_delete_customer(
     state: FSMContext,
     session: AsyncSession,
     db_shop: Shop | None,
+    is_shop_owner: bool,
     t: Callable[..., str],
 ) -> None:
     if db_shop is None or callback.data is None:
         await callback.answer(t("cb_already_processed"))
+        return
+    if not is_shop_owner:
+        await callback.answer(t("err_owner_only_action"), show_alert=True)
         return
 
     raw_id = callback.data.rsplit(":", 1)[-1]
@@ -641,10 +680,14 @@ async def cb_confirm_delete_customer(
     state: FSMContext,
     session: AsyncSession,
     db_shop: Shop | None,
+    is_shop_owner: bool,
     t: Callable[..., str],
 ) -> None:
     if db_shop is None or callback.data is None:
         await callback.answer(t("cb_already_processed"))
+        return
+    if not is_shop_owner:
+        await callback.answer(t("err_owner_only_action"), show_alert=True)
         return
 
     raw_id = callback.data.rsplit(":", 1)[-1]

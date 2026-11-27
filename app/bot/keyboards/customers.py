@@ -179,11 +179,9 @@ def customer_card_keyboard(
     hist_cb_prefix: str | None = None,
     back_cb: str = "cust:list:0",
     back_label_key: str = "btn_back_customers",
+    is_shop_owner: bool = True,
 ) -> InlineKeyboardMarkup:
     prefix = hist_cb_prefix or f"cust:hist:{customer_id}"
-    link_btn_text = (
-        t("btn_cust_linked_manage") if is_linked else t("btn_cust_link_qr")
-    )
     comm_row: list[InlineKeyboardButton] = []
     if owes_money:
         comm_row.append(
@@ -192,12 +190,16 @@ def customer_card_keyboard(
                 callback_data=f"rem:send:{customer_id}",
             )
         )
-    comm_row.append(
-        InlineKeyboardButton(
-            text=link_btn_text,
-            callback_data=f"opt:invite:{customer_id}",
+    if is_shop_owner or not is_linked:
+        link_btn_text = (
+            t("btn_cust_linked_manage") if is_linked else t("btn_cust_link_qr")
         )
-    )
+        comm_row.append(
+            InlineKeyboardButton(
+                text=link_btn_text,
+                callback_data=f"opt:invite:{customer_id}",
+            )
+        )
     rows: list[list[InlineKeyboardButton]] = [
         [
             InlineKeyboardButton(
@@ -209,8 +211,9 @@ def customer_card_keyboard(
                 callback_data=f"led:pay:{customer_id}",
             ),
         ],
-        comm_row,
     ]
+    if comm_row:
+        rows.append(comm_row)
 
     nav_row: list[InlineKeyboardButton] = []
     if hist_page > 0:
@@ -230,8 +233,8 @@ def customer_card_keyboard(
     if nav_row:
         rows.append(nav_row)
 
-    rows.extend(
-        [
+    if is_shop_owner:
+        rows.append(
             [
                 InlineKeyboardButton(
                     text=t("btn_cust_edit"),
@@ -241,13 +244,14 @@ def customer_card_keyboard(
                     text=t("btn_cust_delete"),
                     callback_data=f"cust:del_ask:{customer_id}",
                 ),
-            ],
-            [
-                InlineKeyboardButton(
-                    text=t(back_label_key),
-                    callback_data=back_cb,
-                )
-            ],
+            ]
+        )
+    rows.append(
+        [
+            InlineKeyboardButton(
+                text=t(back_label_key),
+                callback_data=back_cb,
+            )
         ]
     )
     return InlineKeyboardMarkup(inline_keyboard=rows)

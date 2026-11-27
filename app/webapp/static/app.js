@@ -16,6 +16,8 @@ const state = {
   locales: null,
   user: null,
   shop: null,
+  shopRole: null, // "owner" | "helper" | null
+  helpers: [],
   summary: null,
   insights: null,
   customers: [],
@@ -166,15 +168,18 @@ function renderStatusBadge(confStatus) {
   return `<span class="badge neutral">${esc(t("wa_status_unlinked"))}</span>`;
 }
 
-function renderItemTakenCell(note, entryType) {
+function renderItemTakenCell(note, entryType, recordedByName = null) {
+  const byTag = recordedByName
+    ? `<span class="time-sub">${esc(t("recorded_by_helper_tag", { name: recordedByName }))}</span>`
+    : "";
   if (note) {
-    return `<span class="item-note-main">${esc(note)}</span>`;
+    return `<span class="item-note-main">${esc(note)}</span>${byTag}`;
   }
   const fallback =
     entryType === "credit"
       ? t("wa_default_credit_item")
       : t("wa_default_payment_item");
-  return `<span class="item-note-empty">${esc(fallback)}</span>`;
+  return `<span class="item-note-empty">${esc(fallback)}</span>${byTag}`;
 }
 
 function renderOfflineBanner() {
@@ -209,6 +214,8 @@ async function refreshBootstrap() {
   state.user = d.user;
   state.lang = d.user.language || "am";
   state.shop = d.shop;
+  state.shopRole = d.shop_role || null;
+  state.helpers = d.helpers || [];
   state.summary = d.summary;
   state.insights = d.insights;
   state.customers = d.customers || [];
@@ -340,6 +347,16 @@ function renderCustomerDetailPage() {
   const c = lp.customer;
   const cur = esc(t("currency_etb"));
   const items = lp.items || [];
+  const isOwner = state.shopRole === "owner";
+  const ownerEditBtns = isOwner
+    ? `
+      <div style="display:flex;gap:6px">
+        <button class="pill-btn" data-action="edit-cust" data-cid="${c.id}">✏️</button>
+        <button class="pill-btn" style="color:var(--danger)" data-action="ask-delete-cust" data-cid="${c.id}">🗑</button>
+      </div>
+    `
+    : "";
+  const canShowQrBtn = isOwner || !c.is_linked;
 
   return `
     <div class="topbar">
@@ -352,10 +369,7 @@ function renderCustomerDetailPage() {
           </div>
         </div>
       </div>
-      <div style="display:flex;gap:6px">
-        <button class="pill-btn" data-action="edit-cust" data-cid="${c.id}">✏️</button>
-        <button class="pill-btn" style="color:var(--danger)" data-action="ask-delete-cust" data-cid="${c.id}">🗑</button>
-      </div>
+      ${ownerEditBtns}
     </div>
 
     <div class="container">
@@ -397,15 +411,19 @@ function renderCustomerDetailPage() {
           ${esc(t("btn_cust_payment"))}
         </button>
       </div>
-      <div style="display:grid;grid-template-columns:${c.balance_santim > 0 ? "1fr 1fr" : "1fr"};gap:8px;margin-bottom:14px">
+      <div style="display:grid;grid-template-columns:${c.balance_santim > 0 && canShowQrBtn ? "1fr 1fr" : "1fr"};gap:8px;margin-bottom:14px">
         ${
           c.balance_santim > 0
             ? `<button class="btn btn-sm btn-outline" data-action="remind-cust" data-cid="${c.id}">${esc(t("btn_cust_remind"))}</button>`
             : ""
         }
-        <button class="btn btn-sm btn-outline" data-action="invite-qr" data-cid="${c.id}">
-          ${esc(c.is_linked ? t("btn_cust_linked_manage") : t("btn_cust_link_qr"))}
-        </button>
+        ${
+          canShowQrBtn
+            ? `<button class="btn btn-sm btn-outline" data-action="invite-qr" data-cid="${c.id}">
+                 ${esc(c.is_linked ? t("btn_cust_linked_manage") : t("btn_cust_link_qr"))}
+               </button>`
+            : ""
+        }
       </div>
 
       <!-- Filter Pills: All | Items Taken (Credit) | Payments Made -->
@@ -459,7 +477,7 @@ function renderCustomerDetailPage() {
                             ${esc(it.date_label)}
                             <span class="time-sub">${esc(it.time_label || "")}</span>
                           </td>
-                          <td>${renderItemTakenCell(it.note, it.entry_type)}</td>
+                          <td>${renderItemTakenCell(it.note, it.entry_type, it.recorded_by_name)}</td>
                           <td class="num-col" style="${amtClass}">${amtPrefix}${esc(it.amount_etb)}</td>
                           <td class="num-col">
                             <span style="font-size:11px;color:var(--muted);font-weight:600">${esc(runPrefix)}</span>
@@ -654,7 +672,7 @@ function renderShopHistoryTableHtml(rows) {
                     <span class="time-sub">${esc(r.time_label || "")}</span>
                   </td>
                   <td style="font-weight:700;white-space:nowrap">${esc(r.customer_name)}</td>
-                  <td>${renderItemTakenCell(r.note, r.entry_type)}</td>
+                  <td>${renderItemTakenCell(r.note, r.entry_type, r.recorded_by_name)}</td>
                   <td class="num-col" style="color:var(--owed)">${isCr ? `+${esc(r.amount_etb)}` : "—"}</td>
                   <td class="num-col" style="color:var(--paid)">${!isCr ? `−${esc(r.amount_etb)}` : "—"}</td>
                   <td>${renderStatusBadge(r.confirmation_status)}</td>
@@ -878,16 +896,56 @@ function renderOwnerCustomersTab() {
 
 function renderOwnerSettingsTab() {
   const shop = state.shop;
+  if (state.shopRole !== "owner") {
+    return `
+      <div class="kpi-card" style="margin-bottom:12px;white-space:pre-line;font-size:14px">
+        ${esc(t("helper_settings_panel", { shop_name: shop.name }))}
+      </div>
+      <div style="display:grid;gap:10px">
+        <button class="btn btn-outline btn-block" data-action="toggle-lang">${esc(t("btn_switch_lang"))}</button>
+        <button class="btn btn-danger btn-block" data-action="helper-leave">${esc(t("btn_helper_leave"))}</button>
+      </div>
+    `;
+  }
+
   const sumStatus = shop.daily_summary_enabled
     ? t("summary_status_on")
     : t("summary_status_off");
   const toggleBtnText = shop.daily_summary_enabled
     ? t("btn_toggle_summary_off")
     : t("btn_toggle_summary_on");
+  const helpersListHtml =
+    state.helpers.length === 0
+      ? `<div style="font-size:13px;color:var(--text-secondary);margin-bottom:10px">${esc(t("helpers_empty"))}</div>`
+      : `
+        <div style="display:grid;gap:8px;margin-bottom:10px">
+          ${state.helpers
+            .map(
+              (h) => `
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;background:var(--bg);border:1px solid var(--border);border-radius:8px">
+              <div>
+                <div style="font-weight:700;font-size:13px">👤 ${esc(h.display_name)}</div>
+                <span class="time-sub">${esc(h.added_date || "")}</span>
+              </div>
+              <button class="btn btn-sm btn-danger" data-action="remove-helper" data-hid="${h.id}">✖️</button>
+            </div>
+          `
+            )
+            .join("")}
+        </div>
+      `;
 
   return `
     <div class="kpi-card" style="margin-bottom:12px;white-space:pre-line;font-size:14px">
       ${esc(t("settings_panel", { shop_name: shop.name, summary_status: sumStatus }))}
+    </div>
+    <div class="panel" style="padding:12px;margin-bottom:12px">
+      <div style="font-weight:800;font-size:14px;margin-bottom:6px">${esc(t("btn_manage_helpers"))}</div>
+      <div style="font-size:12px;color:var(--text-secondary);margin-bottom:10px;white-space:pre-line">
+        ${esc(t("helpers_panel_header", { shop_name: shop.name, count: state.helpers.length }).split("\n\n")[1] || "")}
+      </div>
+      ${helpersListHtml}
+      <button class="btn btn-outline btn-block" data-action="invite-helper">${esc(t("btn_invite_helper"))}</button>
     </div>
     <div style="display:grid;gap:10px">
       <button class="btn btn-primary btn-block" data-action="export-csv" ${state.busy ? "disabled" : ""}>${esc(t("btn_export_csv"))}</button>
@@ -1095,7 +1153,7 @@ function renderSheet() {
       <div class="sheet-backdrop" data-action="backdrop-close">
         <div class="sheet" style="text-align:center">
           <div class="sheet-header">
-            <h2 class="sheet-title">${esc(t("btn_cust_link_qr"))}</h2>
+            <h2 class="sheet-title">${esc(s.title || t("btn_cust_link_qr"))}</h2>
             <button class="pill-btn" data-action="close-sheet">✖️</button>
           </div>
           <img class="qr-img" src="${esc(s.qrDataUrl)}" alt="QR Code" />
@@ -1103,6 +1161,28 @@ function renderSheet() {
           <button class="btn btn-primary btn-block" data-action="copy-text" data-text="${esc(s.forwardText)}">
             ${esc(t("wa_btn_copy"))}
           </button>
+        </div>
+      </div>
+    `;
+  }
+
+  if (s.kind === "confirm_helper_leave") {
+    return `
+      <div class="sheet-backdrop" data-action="backdrop-close">
+        <div class="sheet">
+          <div class="sheet-header">
+            <h2 class="sheet-title">⚠️</h2>
+            <button class="pill-btn" data-action="close-sheet">✖️</button>
+          </div>
+          <p style="white-space:pre-line;font-size:14px">${esc(
+            t("helper_leave_confirm_prompt", { shop_name: state.shop ? state.shop.name : "" })
+          )}</p>
+          <div style="display:grid;gap:8px;margin-top:12px">
+            <button class="btn btn-danger btn-block" data-action="helper-leave-yes">
+              ${esc(t("btn_helper_leave_yes"))}
+            </button>
+            <button class="btn btn-outline btn-block" data-action="close-sheet">${esc(t("btn_cancel"))}</button>
+          </div>
         </div>
       </div>
     `;
@@ -1205,7 +1285,7 @@ function renderSheet() {
                               ${esc(it.date_label)}
                               <span class="time-sub">${esc(it.time_label || "")}</span>
                             </td>
-                            <td>${renderItemTakenCell(it.note, it.entry_type)}</td>
+                            <td>${renderItemTakenCell(it.note, it.entry_type, it.recorded_by_name)}</td>
                             <td class="num-col" style="${isCr ? "color:var(--owed)" : "color:var(--paid)"}">
                               ${isCr ? "+" : "−"}${esc(it.amount_etb)} ${cur}
                             </td>
@@ -1275,10 +1355,15 @@ function renderApp() {
   else if (state.activeTab === "customers") tabBody = renderOwnerCustomersTab();
   else tabBody = renderOwnerSettingsTab();
 
+  const helperBadge =
+    state.shopRole === "helper"
+      ? ` <span class="badge neutral" style="vertical-align:middle;margin-left:4px">${esc(t("badge_helper_role"))}</span>`
+      : "";
+
   app.innerHTML = `
     <div class="topbar">
       <div>
-        <h1 class="topbar-title">🏪 ${esc(state.shop.name)}</h1>
+        <h1 class="topbar-title">🏪 ${esc(state.shop.name)}${helperBadge}</h1>
         <div class="topbar-sub">${esc(state.summary ? state.summary.date_label : "")}</div>
       </div>
       ${tabsSwitchBtn}
@@ -1726,6 +1811,50 @@ document.addEventListener("click", async (ev) => {
     if (state.customerDetail) {
       await openCustomerDetailPage(state.customerDetail.cid, state.customerDetail.filter);
     }
+    return;
+  }
+  if (action === "invite-helper") {
+    const res = await apiFetch("/api/helpers/invite", { method: "POST" });
+    if (!res.ok) {
+      showToast(res.data.message || "Error");
+      return;
+    }
+    state.sheet = {
+      kind: "qr",
+      title: t("btn_invite_helper"),
+      qrDataUrl: res.data.qr_data_url,
+      forwardText: res.data.forward_text,
+    };
+    renderApp();
+    return;
+  }
+  if (action === "remove-helper") {
+    const res = await apiFetch(`/api/helpers/${btn.dataset.hid}`, {
+      method: "DELETE",
+    });
+    if (!res.ok) {
+      showToast(res.data.message || "Error");
+      return;
+    }
+    showToast(res.data.message);
+    await refreshBootstrap();
+    return;
+  }
+  if (action === "helper-leave") {
+    state.sheet = { kind: "confirm_helper_leave" };
+    renderApp();
+    return;
+  }
+  if (action === "helper-leave-yes") {
+    const res = await apiFetch("/api/helpers/leave", { method: "POST" });
+    state.sheet = null;
+    if (!res.ok) {
+      showToast(res.data.message || "Error");
+      renderApp();
+      return;
+    }
+    showToast(res.data.message);
+    await refreshBootstrap();
     return;
   }
   if (action === "export-csv") {

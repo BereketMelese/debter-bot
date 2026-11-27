@@ -201,11 +201,15 @@ async def cb_toggle_daily_summary(
     callback: CallbackQuery,
     session: AsyncSession,
     db_shop: Shop | None,
+    is_shop_owner: bool,
     settings: Settings,
     t: Callable[..., str],
 ) -> None:
     if db_shop is None:
         await callback.answer(t("cb_already_processed"))
+        return
+    if not is_shop_owner:
+        await callback.answer(t("err_owner_only_action"), show_alert=True)
         return
 
     updated_shop = await toggle_shop_daily_summary(session, db_shop.id)
@@ -229,11 +233,15 @@ async def cb_export_ledger_csv(
     bot: Bot,
     session: AsyncSession,
     db_shop: Shop | None,
+    is_shop_owner: bool,
     lang: str,
     t: Callable[..., str],
 ) -> None:
     if db_shop is None:
         await callback.answer(t("cb_already_processed"))
+        return
+    if not is_shop_owner:
+        await callback.answer(t("err_owner_only_action"), show_alert=True)
         return
 
     now_dt = utcnow()

@@ -287,6 +287,7 @@ async def cb_owner_invite_or_manage(
     bot: Bot,
     session: AsyncSession,
     db_shop: Shop | None,
+    is_shop_owner: bool,
     t: Callable[..., str],
 ) -> None:
     if db_shop is None or callback.data is None:
@@ -305,6 +306,9 @@ async def cb_owner_invite_or_manage(
 
     msg = callback.message if isinstance(callback.message, Message) else None
     if customer.linked_telegram_id is not None:
+        if not is_shop_owner:
+            await callback.answer(t("err_owner_only_action"), show_alert=True)
+            return
         await _safe_edit(
             msg,
             text=t("linked_manage_text", name=customer.display_name),
@@ -349,11 +353,15 @@ async def cb_owner_unlink_customer(
     callback: CallbackQuery,
     session: AsyncSession,
     db_shop: Shop | None,
+    is_shop_owner: bool,
     lang: str,
     t: Callable[..., str],
 ) -> None:
     if db_shop is None or callback.data is None:
         await callback.answer(t("cb_already_processed"))
+        return
+    if not is_shop_owner:
+        await callback.answer(t("err_owner_only_action"), show_alert=True)
         return
 
     raw_id = callback.data.rsplit(":", 1)[-1]
@@ -576,11 +584,15 @@ async def cb_owner_void_disputed_entry(
     bot: Bot,
     session: AsyncSession,
     db_shop: Shop | None,
+    is_shop_owner: bool,
     i18n: I18nCatalog,
     t: Callable[..., str],
 ) -> None:
     if db_shop is None or callback.data is None:
         await callback.answer(t("cb_already_processed"))
+        return
+    if not is_shop_owner:
+        await callback.answer(t("err_owner_only_action"), show_alert=True)
         return
 
     raw_id = callback.data.rsplit(":", 1)[-1]

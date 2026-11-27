@@ -32,6 +32,7 @@ def render_customer_ledger_view(
     hist_cb_prefix: str | None = None,
     back_cb: str = "cust:list:0",
     back_label_key: str = "btn_back_customers",
+    is_shop_owner: bool = True,
 ) -> tuple[str, InlineKeyboardMarkup]:
     customer = ledger_page.customer
     is_linked = customer.linked_telegram_id is not None
@@ -72,6 +73,9 @@ def render_customer_ledger_view(
         for item in ledger_page.items:
             date_str = format_date_for_lang(item.created_at, lang)
             note_part = t("share_note_part", note=item.note) if item.note else ""
+            if item.recorded_by_name:
+                by_tag = t("recorded_by_helper_tag", name=item.recorded_by_name)
+                note_part = f"{note_part} ({by_tag})" if note_part else f" ({by_tag})"
             if item.confirmation_status == "confirmed":
                 status_badge = " ✅"
             elif item.confirmation_status == "disputed":
@@ -110,6 +114,7 @@ def render_customer_ledger_view(
         hist_cb_prefix=hist_cb_prefix,
         back_cb=back_cb,
         back_label_key=back_label_key,
+        is_shop_owner=is_shop_owner,
     )
     return body, kb
 
@@ -193,6 +198,7 @@ async def cb_open_debtor_ledger(
     state: FSMContext,
     session: AsyncSession,
     db_shop: Shop | None,
+    is_shop_owner: bool,
     lang: str,
     t: Callable[..., str],
 ) -> None:
@@ -232,6 +238,7 @@ async def cb_open_debtor_ledger(
         hist_cb_prefix=f"owes:cust:{cid}:{sort_by}:{owes_page}",
         back_cb=f"owes:list:{sort_by}:{owes_page}",
         back_label_key="btn_back_who_owes",
+        is_shop_owner=is_shop_owner,
     )
     msg = callback.message if isinstance(callback.message, Message) else None
     await safe_edit_text(msg, text=text, reply_markup=kb)
@@ -243,6 +250,7 @@ async def cb_customer_history_page(
     state: FSMContext,
     session: AsyncSession,
     db_shop: Shop | None,
+    is_shop_owner: bool,
     lang: str,
     t: Callable[..., str],
 ) -> None:
@@ -267,7 +275,9 @@ async def cb_customer_history_page(
 
     await state.clear()
     await state.set_state(CustomerStates.browsing_customers)
-    text, kb = render_customer_ledger_view(ledger_page, lang=lang, t=t)
+    text, kb = render_customer_ledger_view(
+        ledger_page, lang=lang, t=t, is_shop_owner=is_shop_owner
+    )
     msg = callback.message if isinstance(callback.message, Message) else None
     await safe_edit_text(msg, text=text, reply_markup=kb)
     await callback.answer()

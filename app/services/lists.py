@@ -10,6 +10,7 @@ from app.services.customers import (
     get_shop_customer,
     sanitize_customer_name,
 )
+from app.services.helpers import get_helper_names_map
 from app.utils.ethiopian_cal import to_eat
 
 LEDGER_HISTORY_PAGE_SIZE = 6
@@ -26,6 +27,7 @@ class LedgerLineItem:
     note: str | None
     confirmation_status: str
     created_at: datetime
+    recorded_by_name: str | None = None
 
 
 @dataclass(frozen=True)
@@ -69,6 +71,7 @@ class ShopHistoryRow:
     note: str | None
     confirmation_status: str
     created_at: datetime
+    recorded_by_name: str | None = None
 
 
 @dataclass(frozen=True)
@@ -128,6 +131,7 @@ async def get_customer_ledger_page(
         .order_by(LedgerEntry.created_at.asc(), LedgerEntry.id.asc())
     )
     entries = list((await session.execute(stmt)).scalars().all())
+    helper_map = await get_helper_names_map(session, shop_id)
 
     running = 0
     total_credit = 0
@@ -155,6 +159,11 @@ async def get_customer_ledger_page(
                 note=e.note,
                 confirmation_status=e.confirmation_status,
                 created_at=e.created_at,
+                recorded_by_name=(
+                    helper_map.get(e.recorded_by_telegram_id)
+                    if e.recorded_by_telegram_id is not None
+                    else None
+                ),
             )
         )
 
@@ -327,6 +336,7 @@ async def get_shop_history_page(
         .limit(page_size)
     )
     rows = (await session.execute(rows_stmt)).all()
+    helper_map = await get_helper_names_map(session, shop_id)
     items = [
         ShopHistoryRow(
             entry_id=e.id,
@@ -338,6 +348,11 @@ async def get_shop_history_page(
             note=e.note,
             confirmation_status=e.confirmation_status,
             created_at=e.created_at,
+            recorded_by_name=(
+                helper_map.get(e.recorded_by_telegram_id)
+                if e.recorded_by_telegram_id is not None
+                else None
+            ),
         )
         for e, cust_name in rows
     ]

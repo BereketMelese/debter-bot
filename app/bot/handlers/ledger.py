@@ -289,6 +289,7 @@ async def msg_credit_amount_input(
     state: FSMContext,
     session: AsyncSession,
     db_shop: Shop | None,
+    is_shop_owner: bool,
     lang: str,
     i18n: I18nCatalog,
     t: Callable[..., str],
@@ -327,6 +328,9 @@ async def msg_credit_amount_input(
             amount_santim=amount_santim,
             idempotency_key=idem_key,
             note=inline_note,
+            recorded_by_telegram_id=(
+                message.from_user.id if message.from_user is not None else None
+            ),
         )
         await state.clear()
         notif_status = (
@@ -343,7 +347,9 @@ async def msg_credit_amount_input(
         )
         await message.answer(
             _render_receipt_text(entry, updated_customer, lang, t, notif_status),
-            reply_markup=saved_receipt_keyboard(t, entry.id, updated_customer.id),
+            reply_markup=saved_receipt_keyboard(
+                t, entry.id, updated_customer.id, include_undo=is_shop_owner
+            ),
         )
         return
 
@@ -371,6 +377,7 @@ async def cb_save_credit_without_note(
     state: FSMContext,
     session: AsyncSession,
     db_shop: Shop | None,
+    is_shop_owner: bool,
     lang: str,
     i18n: I18nCatalog,
     t: Callable[..., str],
@@ -409,6 +416,9 @@ async def cb_save_credit_without_note(
             amount_santim=amount_santim,
             idempotency_key=f"btn_cr:{db_shop.id}:{cid}:{nonce}",
             note=chosen_note,
+            recorded_by_telegram_id=(
+                callback.from_user.id if callback.from_user is not None else None
+            ),
         )
     except LedgerDomainError as exc:
         await state.clear()
@@ -432,7 +442,9 @@ async def cb_save_credit_without_note(
     await safe_edit_text(
         msg,
         text=_render_receipt_text(entry, customer, lang, t, notif_status),
-        reply_markup=saved_receipt_keyboard(t, entry.id, customer.id),
+        reply_markup=saved_receipt_keyboard(
+            t, entry.id, customer.id, include_undo=is_shop_owner
+        ),
     )
     await callback.answer()
 
@@ -443,6 +455,7 @@ async def msg_credit_note_input(
     state: FSMContext,
     session: AsyncSession,
     db_shop: Shop | None,
+    is_shop_owner: bool,
     lang: str,
     i18n: I18nCatalog,
     t: Callable[..., str],
@@ -480,6 +493,9 @@ async def msg_credit_note_input(
             amount_santim=amount_santim,
             idempotency_key=f"note_cr:{db_shop.id}:{cid}:{nonce}",
             note=clean_note,
+            recorded_by_telegram_id=(
+                message.from_user.id if message.from_user is not None else None
+            ),
         )
     except LedgerDomainError as exc:
         await state.clear()
@@ -501,7 +517,9 @@ async def msg_credit_note_input(
     )
     await message.answer(
         _render_receipt_text(entry, customer, lang, t, notif_status),
-        reply_markup=saved_receipt_keyboard(t, entry.id, customer.id),
+        reply_markup=saved_receipt_keyboard(
+            t, entry.id, customer.id, include_undo=is_shop_owner
+        ),
     )
 
 
@@ -553,6 +571,7 @@ async def cb_pay_full_balance(
     state: FSMContext,
     session: AsyncSession,
     db_shop: Shop | None,
+    is_shop_owner: bool,
     lang: str,
     i18n: I18nCatalog,
     t: Callable[..., str],
@@ -598,6 +617,9 @@ async def cb_pay_full_balance(
         amount_santim=full_owed,
         idempotency_key=f"full_pay:{db_shop.id}:{cid}:{nonce}",
         note=None,
+        recorded_by_telegram_id=(
+            callback.from_user.id if callback.from_user is not None else None
+        ),
     )
     await state.clear()
     notif_status = (
@@ -615,7 +637,9 @@ async def cb_pay_full_balance(
     await safe_edit_text(
         msg,
         text=_render_receipt_text(entry, updated_customer, lang, t, notif_status),
-        reply_markup=saved_receipt_keyboard(t, entry.id, updated_customer.id),
+        reply_markup=saved_receipt_keyboard(
+            t, entry.id, updated_customer.id, include_undo=is_shop_owner
+        ),
     )
     await callback.answer()
 
@@ -626,6 +650,7 @@ async def msg_payment_amount_input(
     state: FSMContext,
     session: AsyncSession,
     db_shop: Shop | None,
+    is_shop_owner: bool,
     lang: str,
     i18n: I18nCatalog,
     t: Callable[..., str],
@@ -686,6 +711,9 @@ async def msg_payment_amount_input(
         amount_santim=amount_santim,
         idempotency_key=f"msg_pay:{db_shop.id}:{message.message_id}",
         note=inline_note,
+        recorded_by_telegram_id=(
+            message.from_user.id if message.from_user is not None else None
+        ),
     )
     await state.clear()
     notif_status = (
@@ -700,7 +728,9 @@ async def msg_payment_amount_input(
     )
     await message.answer(
         _render_receipt_text(entry, updated_customer, lang, t, notif_status),
-        reply_markup=saved_receipt_keyboard(t, entry.id, updated_customer.id),
+        reply_markup=saved_receipt_keyboard(
+            t, entry.id, updated_customer.id, include_undo=is_shop_owner
+        ),
     )
 
 
@@ -710,6 +740,7 @@ async def cb_confirm_overpayment(
     state: FSMContext,
     session: AsyncSession,
     db_shop: Shop | None,
+    is_shop_owner: bool,
     lang: str,
     i18n: I18nCatalog,
     t: Callable[..., str],
@@ -746,6 +777,9 @@ async def cb_confirm_overpayment(
             amount_santim=amount_santim,
             idempotency_key=f"ovp_pay:{db_shop.id}:{cid}:{nonce}",
             note=note if isinstance(note, str) else None,
+            recorded_by_telegram_id=(
+                callback.from_user.id if callback.from_user is not None else None
+            ),
         )
     except LedgerDomainError as exc:
         await state.clear()
@@ -769,7 +803,9 @@ async def cb_confirm_overpayment(
     await safe_edit_text(
         msg,
         text=_render_receipt_text(entry, updated_customer, lang, t, notif_status),
-        reply_markup=saved_receipt_keyboard(t, entry.id, updated_customer.id),
+        reply_markup=saved_receipt_keyboard(
+            t, entry.id, updated_customer.id, include_undo=is_shop_owner
+        ),
     )
     await callback.answer()
 
@@ -779,12 +815,16 @@ async def cb_undo_entry(
     bot: Bot,
     session: AsyncSession,
     db_shop: Shop | None,
+    is_shop_owner: bool,
     lang: str,
     i18n: I18nCatalog,
     t: Callable[..., str],
 ) -> None:
     if db_shop is None or callback.data is None:
         await callback.answer(t("cb_already_processed"))
+        return
+    if not is_shop_owner:
+        await callback.answer(t("err_owner_only_action"), show_alert=True)
         return
 
     raw_id = callback.data.rsplit(":", 1)[-1]
