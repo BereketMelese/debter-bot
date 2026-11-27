@@ -1,0 +1,102 @@
+import asyncio
+import logging
+
+from aiogram import Bot, Dispatcher
+from aiogram.exceptions import TelegramUnauthorizedError
+from aiogram.utils.token import TokenValidationError
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+
+from app.bot.handlers.customers import build_customers_router
+from app.bot.handlers.ledger import build_ledger_router
+from app.bot.handlers.lists import build_lists_router
+from app.bot.handlers.onboarding import build_onboarding_router
+from app.bot.handlers.optin import build_optin_router
+from app.bot.middlewares.context import DbAndI18nMiddleware, PerUserLockMiddleware
+from app.config import Settings, get_settings
+from app.db.base import Base, build_engine, build_session_factory
+from app.db.fsm_storage import SQLAlchemyFSMStorage
+from app.i18n import I18nCatalog, catalog
+from app.logging_setup import setup_logging
+
+logger = logging.getLogger(__name__)
+
+
+def create_dispatcher(
+    session_factory: async_sessionmaker[AsyncSession],
+    settings: Settings,
+    i18n_catalog: I18nCatalog = catalog,
+) -> Dispatcher:
+    storage = SQLAlchemyFSMStorage(session_factory)
+    dp = Dispatcher(storage=storage, settings=settings)
+
+    lock_mw = PerUserLockMiddleware()
+    db_i18n_mw = DbAndI18nMiddleware(session_factory, i18n_catalog)
+
+    # Outer middlewares run before FSM filter evaluation so `t`, `db_user`, `db_shop`
+    # and per-user serialization apply consistently across every update.
+    dp.message.outer_middleware(lock_mw)
+    dp.callback_query.outer_middleware(lock_mw)
+    dp.message.outer_middleware(db_i18n_mw)
+    dp.callback_query.outer_middleware(db_i18n_mw)
+
+    dp.include_router(build_onboarding_router())
+    dp.include_router(build_customers_router())
+    dp.include_router(build_ledger_router())
+    dp.include_router(build_lists_router())
+    dp.include_router(build_optin_router())
+    return dp
+
+
+async def init_schema(engine: AsyncEngine) -> None:
+    """Ensure tables exist (for local dev / tests; production uses `alembic upgrade head`)."""
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+
+async def run_bot() -> None:
+    settings = get_settings()
+    setup_logging(settings.log_level)
+
+    if (
+        "REPLACE_WITH" in settings.bot_token
+        or "TEST_TOKEN" in settings.bot_token
+        or not settings.bot_token.strip()
+    ):
+        logger.error(
+            "BOT_TOKEN is still set to the placeholder in .env! "
+            "Open .env and set BOT_TOKEN=<token from @BotFather>, then re-run."
+        )
+        raise SystemExit(1)
+
+    engine = build_engine(settings.database_url)
+    await init_schema(engine)
+    session_factory = build_session_factory(engine)
+
+    try:
+        bot = Bot(token=settings.bot_token.strip())
+    except TokenValidationError:
+        logger.error(
+            "BOT_TOKEN in .env does not look like a valid Telegram token "
+            "(expected format: 1234567890:ABCdef...). Check @BotFather."
+        )
+        await engine.dispose()
+        raise SystemExit(1)
+
+    dp = create_dispatcher(session_factory=session_factory, settings=settings)
+
+    logger.info("Starting ደብተር Bot in long-polling mode...")
+    try:
+        await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
+    except TelegramUnauthorizedError:
+        logger.error(
+            "Telegram rejected BOT_TOKEN (401 Unauthorized). "
+            "Verify your token with @BotFather (/token) and update .env."
+        )
+        raise SystemExit(1)
+    finally:
+        await bot.session.close()
+        await engine.dispose()
+
+
+if __name__ == "__main__":
+    asyncio.run(run_bot())
