@@ -137,3 +137,28 @@ Because all queries use `SQLAlchemy 2.0 (async)` and `Alembic`:
 2. Update `.env`:
    `DATABASE_URL=postgresql+asyncpg://debter_user:strong_password@127.0.0.1:5432/debter`
 3. Run `.venv/bin/alembic upgrade head` and restart `debter-bot`.
+
+---
+
+## 8. Companion Telegram Mini App over HTTPS
+
+Telegram requires a valid **`https://`** URL to open Mini Apps on mobile devices.
+
+### A. Instant Local Phone Testing (No Domain Needed)
+Since `cloudflared` is installed on your machine, run:
+```bash
+.venv/bin/python scripts/dev_with_tunnel.py
+```
+This opens a temporary `https://....trycloudflare.com` tunnel to `127.0.0.1:8080` and automatically attaches the **`📱 ደብተር ክፈት (App)`** Menu Button to your bot until you press `Ctrl+C`.
+
+### B. Production VPS HTTPS with Caddy
+1. Point an `A` DNS record (e.g., `app.yourdomain.et`) to your VPS IP and open ports `80` & `443`:
+   ```bash
+   sudo ufw allow 80,443/tcp
+   ```
+2. Set `WEBAPP_PUBLIC_URL=https://app.yourdomain.et` in `/opt/debter-bot/.env` and restart `debter-bot`.
+3. **With `systemd`**: install Caddy (`sudo apt install -y caddy`), copy `deploy/Caddyfile` to `/etc/caddy/Caddyfile` (setting `MINIAPP_DOMAIN=app.yourdomain.et`), and run `sudo systemctl reload caddy`. Caddy handles Let's Encrypt TLS automatically while discarding raw HTTP access logs.
+4. **With Docker Compose**: set `MINIAPP_DOMAIN=app.yourdomain.et` and `WEBAPP_PUBLIC_URL=https://app.yourdomain.et` in `.env`, then run:
+   ```bash
+   docker compose --profile tls up -d --build
+   ```

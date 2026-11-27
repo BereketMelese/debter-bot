@@ -7,7 +7,11 @@ services:
       - .env
     environment:
       - DATABASE_URL=sqlite+aiosqlite:////app/data/debter.db
+      - WEBAPP_HOST=0.0.0.0
+      - WEBAPP_PORT=8080
       - TZ=Africa/Addis_Ababa
+    ports:
+      - "127.0.0.1:8080:8080"
     volumes:
       - ./data:/app/data
     logging:
@@ -15,3 +19,26 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+
+  # Optional automatic HTTPS reverse proxy (`docker compose --profile tls up -d`)
+  caddy:
+    image: caddy:2-alpine
+    container_name: debter-caddy
+    profiles: ["tls"]
+    restart: unless-stopped
+    environment:
+      - MINIAPP_DOMAIN=${MINIAPP_DOMAIN:-localhost}
+      - WEBAPP_UPSTREAM=debter-bot:8080
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - debter-bot
+
+volumes:
+  caddy_data:
+  caddy_config:

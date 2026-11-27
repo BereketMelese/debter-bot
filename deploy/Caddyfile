@@ -1,0 +1,22 @@
+# Production Caddyfile for ደብተር Bot Companion Telegram Mini App
+# Replace app.yourdomain.et with your real DNS domain pointing to this VPS.
+
+{$MINIAPP_DOMAIN:app.yourdomain.et} {
+    encode zstd gzip
+
+    # Proclamation No. 1321/2024 privacy safeguard: discard raw HTTP access logs
+    log {
+        output discard
+    }
+
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "SAMEORIGIN"
+        Referrer-Policy "no-referrer"
+        Content-Security-Policy "default-src 'self'; script-src 'self' https://telegram.org; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self';"
+        -Server
+    }
+
+    reverse_proxy {$WEBAPP_UPSTREAM:127.0.0.1:8080}
+}

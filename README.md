@@ -27,11 +27,15 @@ Telegram digital credit book for neighbourhood shops, kiosks, pharmacies, and bo
    .venv/bin/alembic upgrade head
    .venv/bin/python -m app.ops.healthcheck
    ```
-4. **Start the bot**:
+4. **Start the bot (+ local Mini App server on `127.0.0.1:8080`)**:
    ```bash
    .venv/bin/python -m app.main
    ```
-5. **Run automated tests**:
+5. **Test BOTH Bot & Mini App live on your phone in 1 command** (spins up a free `cloudflared` HTTPS tunnel and auto-registers the `📱 ደብተር ክፈት (App)` button in Telegram):
+   ```bash
+   .venv/bin/python scripts/dev_with_tunnel.py
+   ```
+6. **Run automated tests**:
    ```bash
    .venv/bin/pytest -v
    ```
