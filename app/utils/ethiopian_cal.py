@@ -62,3 +62,9 @@ def format_date_for_lang(dt: datetime, lang: str) -> str:
         return f"{month_name} {ed}፣ {ey}"
     g = eat_dt.date()
     return f"{g.day:02d} {ENGLISH_MONTHS_SHORT[g.month - 1]} {g.year}"
+
+
+def format_time_eat(dt: datetime) -> str:
+    """Render 12-hour EAT timestamp (e.g. '02:35 PM')."""
+    eat_dt = to_eat(dt)
+    return eat_dt.strftime("%I:%M %p")

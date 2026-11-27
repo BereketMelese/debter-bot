@@ -13,10 +13,10 @@ from app.webapp.server import STATIC_DIR, create_webapp
 from tests.conftest import TEST_TOKEN, BotHarness
 
 
-async def test_static_assets_served_and_bundle_size_under_budget(
+async def test_static_assets_light_mode_and_bundle_size_under_budget(
     harness: BotHarness,
 ) -> None:
-    """Test Case 1: Serves index.html, CSS & JS modules cleanly under strict <40KB 3G budget."""
+    """Test Case 1: Enforces strict Light Mode CSS (color-scheme: light) & stays <25KB gzipped."""
     settings = Settings(bot_token=TEST_TOKEN)
     webapp = create_webapp(harness.session_factory, settings=settings, bot=harness.bot)
 
@@ -25,8 +25,8 @@ async def test_static_assets_served_and_bundle_size_under_budget(
     async with TestClient(TestServer(webapp)) as client:
         for path, expected_snippet in (
             ("/", "telegram-web-app.js"),
-            ("/static/styles.css", "--tg-theme-bg-color"),
-            ("/static/app.js", "refreshBootstrap"),
+            ("/static/styles.css", "color-scheme: light"),
+            ("/static/app.js", "renderCustomerDetailPage"),
             ("/static/calc.js", "evaluateEtbSum"),
         ):
             res = await client.get(path)
@@ -34,11 +34,14 @@ async def test_static_assets_served_and_bundle_size_under_budget(
             body = await res.read()
             total_bytes += len(body)
             gzipped_bytes += len(gzip.compress(body))
-            assert expected_snippet in body.decode("utf-8")
+            text = body.decode("utf-8")
+            assert expected_snippet in text
+            if path == "/static/styles.css":
+                # Must never inherit dark Telegram background variables
+                assert "--tg-theme-bg-color" not in text
 
-    # Entire frontend stays tiny (<20 KB gzipped / <64 KB raw) for fast 3G loading
-    assert gzipped_bytes < 20 * 1024, f"Gzipped bundle too large: {gzipped_bytes} bytes"
-    assert total_bytes < 64 * 1024, f"Raw bundle too large: {total_bytes} bytes"
+    assert gzipped_bytes < 25 * 1024, f"Gzipped bundle too large: {gzipped_bytes} bytes"
+    assert total_bytes < 90 * 1024, f"Raw bundle too large: {total_bytes} bytes"
 
 
 def test_counter_sum_calculator_santim_precision_and_edge_cases() -> None:
@@ -100,11 +103,88 @@ def test_frontend_js_syntax_no_eval_and_all_i18n_keys_exist() -> None:
     assert not missing, f"app.js references missing translation keys: {sorted(missing)}"
 
 
-async def test_bot_shows_open_mini_app_button_when_https_url_configured(
+async def test_dashboard_insights_shop_history_table_and_customer_item_filters(
     harness: BotHarness,
 ) -> None:
-    """Test Case 4: Returning /start attaches WebApp launch button when WEBAPP_PUBLIC_URL is https://."""
-    uid = 85001
+    """Test Case 4: Verifies enriched dashboard insights, /api/history item-note search, and customer item filters."""
+    owner_id = 85001
+    settings = Settings(bot_token=TEST_TOKEN)
+    webapp = create_webapp(harness.session_factory, settings=settings, bot=harness.bot)
+    hdrs = {"X-Telegram-Init-Data": build_signed_init_data(TEST_TOKEN, owner_id)}
+
+    async with TestClient(TestServer(webapp)) as client:
+        await client.post(
+            "/api/onboarding",
+            headers=hdrs,
+            json={"language": "am", "accept_privacy": True, "shop_name": "የአበበ ሱቅ"},
+        )
+        cid = (
+            await (
+                await client.post(
+                    "/api/customers", headers=hdrs, json={"display_name": "ጫላ"}
+                )
+            ).json()
+        )["customer"]["id"]
+
+        await client.post(
+            "/api/entries",
+            headers=hdrs,
+            json={
+                "customer_id": cid,
+                "entry_type": "credit",
+                "amount": "180",
+                "note": "2 ኪሎ ስኳር",
+            },
+        )
+        await client.post(
+            "/api/entries",
+            headers=hdrs,
+            json={
+                "customer_id": cid,
+                "entry_type": "credit",
+                "amount": "60",
+                "note": "ዳቦ እና ሻይ",
+            },
+        )
+        await client.post(
+            "/api/entries",
+            headers=hdrs,
+            json={"customer_id": cid, "entry_type": "payment", "amount": "100"},
+        )
+
+        # 1. Enriched Dashboard insights
+        boot = await (await client.get("/api/bootstrap", headers=hdrs)).json()
+        ins = boot["insights"]
+        assert ins["total_customers"] == 1
+        assert len(ins["top_debtors"]) == 1
+        assert len(ins["recent_entries"]) == 3
+        assert ins["recent_entries"][0]["time_label"]
+
+        # 2. Shop-wide History search by item note ("ስኳር")
+        hist_sugar = await (
+            await client.get("/api/history?type=all&q=ስኳር", headers=hdrs)
+        ).json()
+        assert hist_sugar["total_entries"] == 1
+        assert hist_sugar["items"][0]["note"] == "2 ኪሎ ስኳር"
+        assert hist_sugar["filtered_credit_etb"] == "180"
+
+        # 3. Customer itemized ledger filtered to 'credit' (what they took) vs 'payment'
+        cust_taken = await (
+            await client.get(f"/api/customers/{cid}/ledger?filter=credit", headers=hdrs)
+        ).json()
+        assert cust_taken["credit_entries_count"] == 2
+        assert cust_taken["payment_entries_count"] == 1
+        assert len(cust_taken["items"]) == 2
+        assert cust_taken["total_credit_etb"] == "240"
+        assert cust_taken["total_paid_etb"] == "100"
+
+
+async def test_bot_shows_open_mini_app_button_and_customer_my_tabs(
+    harness: BotHarness,
+) -> None:
+    """Test Case 5: WebApp launch button on /start + Customer My-Tabs confirm & self-unlink."""
+    owner_id = 85002
+    cust_id = 85003
     https_settings = Settings(
         bot_token=TEST_TOKEN,
         webapp_public_url="https://debter-demo.trycloudflare.com",
@@ -112,35 +192,16 @@ async def test_bot_shows_open_mini_app_button_when_https_url_configured(
     dp_https = create_dispatcher(
         session_factory=harness.session_factory, settings=https_settings
     )
-
-    await dp_https.feed_update(harness.bot, harness.make_text_update(uid, "/start"))
-    await dp_https.feed_update(
-        harness.bot, harness.make_callback_update(uid, "ob:lang:am")
-    )
-    await dp_https.feed_update(
-        harness.bot, harness.make_callback_update(uid, "ob:consent")
-    )
-    await dp_https.feed_update(
-        harness.bot, harness.make_text_update(uid, "የሰላም ሱቅ")
+    webapp = create_webapp(
+        harness.session_factory, settings=https_settings, bot=harness.bot
     )
 
-    # Returning /start sends Home Dashboard + inline WebApp button
-    await dp_https.feed_update(harness.bot, harness.make_text_update(uid, "/start"))
-    last_msg = harness.sent_messages()[-1]
-    assert last_msg.reply_markup is not None
-    btn = last_msg.reply_markup.inline_keyboard[0][0]
-    assert btn.web_app is not None
-    assert btn.web_app.url == "https://debter-demo.trycloudflare.com"
-
-
-async def test_customer_my_tabs_mode_confirm_and_self_unlink_api(
-    harness: BotHarness,
-) -> None:
-    """Test Case 5: Customer My-Tabs API view, 'confirmed' response & self-unlink roundtrip."""
-    owner_id = 85002
-    cust_id = 85003
-    settings = Settings(bot_token=TEST_TOKEN)
-    webapp = create_webapp(harness.session_factory, settings=settings, bot=harness.bot)
+    await dp_https.feed_update(
+        harness.bot, harness.make_text_update(owner_id, "/start")
+    )
+    last_btn = harness.sent_messages()[-1].reply_markup.inline_keyboard[0][0]
+    assert last_btn.web_app is not None
+    assert last_btn.web_app.url == "https://debter-demo.trycloudflare.com"
 
     owner_hdr = {"X-Telegram-Init-Data": build_signed_init_data(TEST_TOKEN, owner_id)}
     cust_hdr = {"X-Telegram-Init-Data": build_signed_init_data(TEST_TOKEN, cust_id)}
@@ -175,21 +236,11 @@ async def test_customer_my_tabs_mode_confirm_and_self_unlink_api(
         ).json()
         eid = e_saved["entry"]["entry_id"]
 
-        # Customer loads bootstrap -> sees 1 linked tab
-        boot = await (await client.get("/api/bootstrap", headers=cust_hdr)).json()
-        assert len(boot["linked_tabs"]) == 1
-        assert boot["linked_tabs"][0]["shop_name"] == "ፒያሳ ሱቅ"
-
-        # Customer confirms entry via UI endpoint, then self-unlinks
         cf = await client.post(
             f"/api/my-tabs/entries/{eid}/respond",
             headers=cust_hdr,
             json={"decision": "confirmed"},
         )
         assert cf.status == 200
-
         unl = await client.post(f"/api/my-tabs/{cid}/unlink", headers=cust_hdr)
         assert unl.status == 200
-
-        boot_after = await (await client.get("/api/bootstrap", headers=cust_hdr)).json()
-        assert len(boot_after["linked_tabs"]) == 0

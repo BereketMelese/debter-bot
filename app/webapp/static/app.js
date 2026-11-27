@@ -4,6 +4,10 @@ const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : 
 if (tg) {
   tg.ready();
   tg.expand();
+  try {
+    if (tg.setHeaderColor) tg.setHeaderColor("#ffffff");
+    if (tg.setBackgroundColor) tg.setBackgroundColor("#f4f6f9");
+  } catch (_) {}
 }
 
 const state = {
@@ -13,14 +17,22 @@ const state = {
   user: null,
   shop: null,
   summary: null,
+  insights: null,
   customers: [],
   linkedTabs: [],
   mode: "owner", // "owner" | "customer" | "onboarding"
-  activeTab: "home", // "home" | "owes" | "customers" | "settings"
+  activeTab: "home", // "home" | "history" | "owes" | "customers" | "settings"
   searchQuery: "",
   owesSort: "amount",
   owesData: null,
-  sheet: null, // active modal/drawer descriptor
+  // Dedicated Shop History state
+  historyFilter: "all", // "all" | "credit" | "payment" | "disputed"
+  historyQuery: "",
+  historyPage: 0,
+  historyData: null,
+  // Dedicated Full-Page Customer Detail & Itemized History state
+  customerDetail: null, // { data, filter: "all"|"credit"|"payment", page: 0 }
+  sheet: null, // modal drawer for quick entry / add-edit / QR / confirm
   busy: false,
 };
 
@@ -44,9 +56,32 @@ function t(key, vars = {}) {
 
 function haptic(type = "light") {
   try {
-    if (tg && tg.HapticFeedback) {
-      tg.HapticFeedback.impactOccurred(type);
+    if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred(type);
+  } catch (_) {}
+}
+
+function syncTelegramBackButton() {
+  if (!tg || !tg.BackButton) return;
+  try {
+    if (state.customerDetail || state.sheet) {
+      tg.BackButton.show();
+    } else {
+      tg.BackButton.hide();
     }
+  } catch (_) {}
+}
+
+if (tg && tg.BackButton) {
+  try {
+    tg.BackButton.onClick(() => {
+      if (state.sheet) {
+        state.sheet = null;
+        renderApp();
+      } else if (state.customerDetail) {
+        state.customerDetail = null;
+        renderApp();
+      }
+    });
   } catch (_) {}
 }
 
@@ -115,7 +150,31 @@ function renderBalanceBadge(balanceType, balanceEtb) {
   if (balanceType === "credit") {
     return `<span class="badge credit">${esc(t("label_credit_surplus"))} ${esc(balanceEtb)} ${cur}</span>`;
   }
-  return `<span class="badge paid">0 ${cur}</span>`;
+  return `<span class="badge paid">${esc(t("wa_settled_zero"))} (0)</span>`;
+}
+
+function renderStatusBadge(confStatus) {
+  if (confStatus === "confirmed") {
+    return `<span class="badge paid">✅ ${esc(t("wa_status_confirmed"))}</span>`;
+  }
+  if (confStatus === "disputed") {
+    return `<span class="badge warn">${esc(t("wa_status_disputed"))}</span>`;
+  }
+  if (confStatus === "pending") {
+    return `<span class="badge neutral">⏳ ${esc(t("wa_status_pending"))}</span>`;
+  }
+  return `<span class="badge neutral">${esc(t("wa_status_unlinked"))}</span>`;
+}
+
+function renderItemTakenCell(note, entryType) {
+  if (note) {
+    return `<span class="item-note-main">${esc(note)}</span>`;
+  }
+  const fallback =
+    entryType === "credit"
+      ? t("wa_default_credit_item")
+      : t("wa_default_payment_item");
+  return `<span class="item-note-empty">${esc(fallback)}</span>`;
 }
 
 function renderOfflineBanner() {
@@ -151,6 +210,7 @@ async function refreshBootstrap() {
   state.lang = d.user.language || "am";
   state.shop = d.shop;
   state.summary = d.summary;
+  state.insights = d.insights;
   state.customers = d.customers || [];
   state.linkedTabs = d.linked_tabs || [];
 
@@ -174,13 +234,50 @@ async function loadWhoOwes(sort = state.owesSort) {
   }
 }
 
+async function loadShopHistory({
+  filter = state.historyFilter,
+  query = state.historyQuery,
+  page = 0,
+} = {}) {
+  state.historyFilter = filter;
+  state.historyQuery = query;
+  state.historyPage = page;
+  const qs = new URLSearchParams({
+    type: filter,
+    q: query,
+    page: String(page),
+  });
+  const res = await apiFetch(`/api/history?${qs.toString()}`);
+  if (res.ok) {
+    state.historyData = res.data;
+    renderApp();
+  }
+}
+
+async function openCustomerDetailPage(cid, filter = "all", page = 0) {
+  const qs = new URLSearchParams({
+    filter,
+    page: String(page),
+  });
+  const res = await apiFetch(`/api/customers/${cid}/ledger?${qs.toString()}`);
+  if (res.ok) {
+    state.customerDetail = {
+      cid,
+      filter,
+      page,
+      data: res.data,
+    };
+    renderApp();
+  }
+}
+
 function renderNonTelegramNotice() {
   const app = document.getElementById("app");
   app.innerHTML = `
-    <div class="container" style="padding-top:32px">
+    <div class="container" style="padding-top:36px">
       <div class="empty-box">
-        <div style="font-size:32px;margin-bottom:8px">📒</div>
-        <strong>ደብተር Bot — Telegram Mini App</strong>
+        <div style="font-size:34px;margin-bottom:8px">📒</div>
+        <strong style="color:#0f172a;font-size:16px">ደብተር Bot — Telegram Mini App</strong>
         <p style="font-size:14px;margin-top:8px">
           ይህን መተግበሪያ ለመጠቀም በቴሌግራም ውስጥ ከደብተር ቦት ይክፈቱት።<br/>
           Please open this Mini App from inside Telegram.
@@ -193,8 +290,10 @@ function renderNonTelegramNotice() {
 function filteredCustomers() {
   const q = state.searchQuery.trim().toLowerCase();
   if (!q) return state.customers;
-  return state.customers.filter((c) =>
-    c.display_name.toLowerCase().includes(q)
+  return state.customers.filter(
+    (c) =>
+      c.display_name.toLowerCase().includes(q) ||
+      (c.phone && c.phone.includes(q))
   );
 }
 
@@ -232,74 +331,412 @@ function renderOnboardingView() {
   `;
 }
 
-function renderCustomerRow(c) {
-  const linkDot = c.is_linked ? "🟢" : "⚪";
+/* =========================================================================
+ * FULL-PAGE CUSTOMER PROFILE & ITEMIZED HISTORY TABLE
+ * ========================================================================= */
+function renderCustomerDetailPage() {
+  const cd = state.customerDetail;
+  const lp = cd.data;
+  const c = lp.customer;
+  const cur = esc(t("currency_etb"));
+  const items = lp.items || [];
+
   return `
-    <div class="list-card">
-      <div class="cust-main" data-action="open-ledger" data-cid="${c.id}">
-        <div class="cust-name">${linkDot} ${esc(c.display_name)}</div>
-        <div class="cust-meta">${renderBalanceBadge(c.balance_type, c.balance_etb)}</div>
+    <div class="topbar">
+      <div class="topbar-left">
+        <button class="pill-btn" data-action="close-customer-detail">${esc(t("btn_cancel"))}</button>
+        <div>
+          <h1 class="topbar-title">${c.is_linked ? "🟢" : "⚪"} ${esc(c.display_name)}</h1>
+          <div class="topbar-sub">
+            📞 ${c.phone ? `<a href="tel:${esc(c.phone)}" style="color:inherit">${esc(c.phone)}</a>` : esc(t("phone_none"))}
+          </div>
+        </div>
       </div>
-      <div class="row-actions">
-        <button class="btn btn-sm btn-owed" data-action="open-entry" data-type="credit" data-cid="${c.id}">${esc(t("btn_cust_credit"))}</button>
-        <button class="btn btn-sm btn-paid" data-action="open-entry" data-type="payment" data-cid="${c.id}">${esc(t("btn_cust_payment"))}</button>
+      <div style="display:flex;gap:6px">
+        <button class="pill-btn" data-action="edit-cust" data-cid="${c.id}">✏️</button>
+        <button class="pill-btn" style="color:var(--danger)" data-action="ask-delete-cust" data-cid="${c.id}">🗑</button>
+      </div>
+    </div>
+
+    <div class="container">
+      <!-- 3-Box Lifetime Financial Summary -->
+      <div class="kpi-grid-3">
+        <div class="kpi-card">
+          <div class="kpi-label">${esc(t("wa_cust_total_taken"))}</div>
+          <div class="kpi-val owed">${esc(lp.total_credit_etb)}</div>
+          <div class="kpi-sub">${esc(t("wa_kpi_tx_count", { count: lp.credit_entries_count }))}</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">${esc(t("wa_cust_total_paid"))}</div>
+          <div class="kpi-val paid">${esc(lp.total_paid_etb)}</div>
+          <div class="kpi-sub">${esc(t("wa_kpi_tx_count", { count: lp.payment_entries_count }))}</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">${esc(t("wa_cust_current_bal"))}</div>
+          <div class="kpi-val ${c.balance_type === "owed" ? "owed" : c.balance_type === "credit" ? "surplus" : "paid"}">
+            ${esc(c.balance_etb)} ${cur}
+          </div>
+          <div class="kpi-sub">
+            ${
+              c.balance_type === "owed"
+                ? `${esc(t("label_owed"))} · ${esc(formatAge(c.days_overdue))}`
+                : c.balance_type === "credit"
+                ? esc(t("label_credit_surplus"))
+                : esc(t("wa_settled_zero"))
+            }
+          </div>
+        </div>
+      </div>
+
+      <!-- Primary Actions -->
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px">
+        <button class="btn btn-owed" data-action="open-entry" data-type="credit" data-cid="${c.id}">
+          ${esc(t("btn_cust_credit"))}
+        </button>
+        <button class="btn btn-paid" data-action="open-entry" data-type="payment" data-cid="${c.id}">
+          ${esc(t("btn_cust_payment"))}
+        </button>
+      </div>
+      <div style="display:grid;grid-template-columns:${c.balance_santim > 0 ? "1fr 1fr" : "1fr"};gap:8px;margin-bottom:14px">
+        ${
+          c.balance_santim > 0
+            ? `<button class="btn btn-sm btn-outline" data-action="remind-cust" data-cid="${c.id}">${esc(t("btn_cust_remind"))}</button>`
+            : ""
+        }
+        <button class="btn btn-sm btn-outline" data-action="invite-qr" data-cid="${c.id}">
+          ${esc(c.is_linked ? t("btn_cust_linked_manage") : t("btn_cust_link_qr"))}
+        </button>
+      </div>
+
+      <!-- Filter Pills: All | Items Taken (Credit) | Payments Made -->
+      <div class="filter-pills">
+        <button class="pill-btn ${cd.filter === "all" ? "active" : ""}" data-action="cust-filter" data-filter="all">
+          ${esc(t("wa_filter_all"))} (${lp.credit_entries_count + lp.payment_entries_count})
+        </button>
+        <button class="pill-btn ${cd.filter === "credit" ? "active" : ""}" data-action="cust-filter" data-filter="credit">
+          🛒 ${esc(t("wa_filter_items_taken"))} (${lp.credit_entries_count})
+        </button>
+        <button class="pill-btn ${cd.filter === "payment" ? "active" : ""}" data-action="cust-filter" data-filter="payment">
+          💵 ${esc(t("wa_filter_payments_made"))} (${lp.payment_entries_count})
+        </button>
+      </div>
+
+      <!-- Structured Itemized Ledger Table (Each Record as a Row) -->
+      <div class="panel">
+        <div class="panel-header">
+          <h2 class="panel-title">${esc(t("wa_cust_records_title", { count: lp.total_entries }))}</h2>
+        </div>
+        ${
+          items.length === 0
+            ? `<div class="empty-box" style="border:none">${esc(t("customer_ledger_empty"))}</div>`
+            : `
+            <div class="table-wrap">
+              <table class="ledger-table">
+                <thead>
+                  <tr>
+                    <th>${esc(t("wa_col_date"))}</th>
+                    <th>${esc(t("wa_col_item"))}</th>
+                    <th class="num-col">${esc(t("wa_col_amount"))}</th>
+                    <th class="num-col">${esc(t("wa_col_balance"))}</th>
+                    <th>${esc(t("wa_col_status"))}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${items
+                    .map((it) => {
+                      const isCredit = it.entry_type === "credit";
+                      const amtClass = isCredit ? "color:var(--owed)" : "color:var(--paid)";
+                      const amtPrefix = isCredit ? "+" : "−";
+                      const runPrefix =
+                        it.running_balance_type === "owed"
+                          ? t("label_owed")
+                          : it.running_balance_type === "credit"
+                          ? t("label_credit_surplus")
+                          : "";
+                      return `
+                        <tr>
+                          <td class="date-cell">
+                            ${esc(it.date_label)}
+                            <span class="time-sub">${esc(it.time_label || "")}</span>
+                          </td>
+                          <td>${renderItemTakenCell(it.note, it.entry_type)}</td>
+                          <td class="num-col" style="${amtClass}">${amtPrefix}${esc(it.amount_etb)}</td>
+                          <td class="num-col">
+                            <span style="font-size:11px;color:var(--muted);font-weight:600">${esc(runPrefix)}</span>
+                            ${esc(it.running_balance_etb)}
+                          </td>
+                          <td style="white-space:nowrap">
+                            ${renderStatusBadge(it.confirmation_status)}
+                            ${
+                              it.can_undo
+                                ? `<button class="btn btn-sm btn-outline" style="margin-left:4px" data-action="undo-entry" data-eid="${it.entry_id}" data-cid="${c.id}">↩️</button>`
+                                : ""
+                            }
+                            ${
+                              it.can_void_dispute
+                                ? `<button class="btn btn-sm btn-danger" style="margin-left:4px" data-action="void-dispute" data-eid="${it.entry_id}" data-cid="${c.id}">🗑</button>`
+                                : ""
+                            }
+                          </td>
+                        </tr>
+                      `;
+                    })
+                    .join("")}
+                </tbody>
+              </table>
+            </div>
+          `
+        }
       </div>
     </div>
   `;
 }
 
-function renderOwnerHomeTab() {
+/* =========================================================================
+ * TAB 1: DASHBOARD PAGE (Rich KPIs + Top Debtors Table + Recent Activity Table)
+ * ========================================================================= */
+function renderOwnerDashboardTab() {
   const s = state.summary || {
-    date_label: "",
     credit_today_etb: "0",
+    credit_count: 0,
     payments_today_etb: "0",
+    payment_count: 0,
     total_outstanding_etb: "0",
     debtors_count: 0,
   };
+  const ins = state.insights || {
+    total_customers: state.customers.length,
+    linked_customers_count: 0,
+    disputed_entries_count: 0,
+    overdue_7d_count: 0,
+    overdue_7d_etb: "0",
+    top_debtors: [],
+    recent_entries: [],
+  };
   const cur = esc(t("currency_etb"));
-  const custs = filteredCustomers().slice(0, 25);
+
+  const disputeAlert =
+    ins.disputed_entries_count > 0
+      ? `
+      <div class="alert-strip" data-action="jump-disputed">
+        <span>⚠️ ${esc(t("wa_kpi_disputes"))}: ${ins.disputed_entries_count}</span>
+        <span>${esc(t("wa_view_all"))}</span>
+      </div>
+    `
+      : "";
 
   return `
-    <div class="kpi-grid">
-      <div class="kpi-card">
-        <div class="kpi-label">${esc(t("wa_kpi_today_credit"))}</div>
-        <div class="kpi-val owed">${esc(s.credit_today_etb)} ${cur}</div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-label">${esc(t("wa_kpi_today_paid"))}</div>
-        <div class="kpi-val paid">${esc(s.payments_today_etb)} ${cur}</div>
-      </div>
-      <div class="kpi-card wide">
-        <div class="kpi-label">${esc(t("wa_kpi_total_owed"))} (${s.debtors_count})</div>
-        <div class="kpi-val owed">${esc(s.total_outstanding_etb)} ${cur}</div>
-      </div>
-    </div>
+    ${disputeAlert}
 
-    <input
-      class="search-box"
-      id="cust-search-input"
-      type="search"
-      placeholder="${esc(t("wa_search_placeholder"))}"
-      value="${esc(state.searchQuery)}"
-    />
-
-    <div class="section-header">
-      <span>${esc(t("wa_quick_customers_title"))}</span>
+    <!-- Hero Total Receivable Banner -->
+    <div class="hero-card">
+      <div>
+        <div class="hero-label">${esc(t("wa_kpi_total_owed"))}</div>
+        <div class="hero-val">${esc(s.total_outstanding_etb)} ${cur}</div>
+        <div class="hero-sub">${esc(t("wa_kpi_debtors_sub", { count: s.debtors_count }))}</div>
+      </div>
       <button class="pill-btn" data-action="open-add-customer">${esc(t("btn_add_customer"))}</button>
     </div>
 
-    ${
-      custs.length === 0
-        ? `<div class="empty-box">${esc(
-            state.customers.length === 0
-              ? t("customers_empty")
-              : t("customers_search_none", { query: state.searchQuery })
-          )}</div>`
-        : custs.map(renderCustomerRow).join("")
-    }
+    <!-- 4 Insight KPI Cards -->
+    <div class="kpi-grid">
+      <div class="kpi-card clickable" data-action="jump-history" data-filter="credit">
+        <div class="kpi-label">${esc(t("wa_kpi_today_credit"))}</div>
+        <div class="kpi-val owed">+${esc(s.credit_today_etb)} ${cur}</div>
+        <div class="kpi-sub">${esc(t("wa_kpi_tx_count", { count: s.credit_count }))}</div>
+      </div>
+      <div class="kpi-card clickable" data-action="jump-history" data-filter="payment">
+        <div class="kpi-label">${esc(t("wa_kpi_today_paid"))}</div>
+        <div class="kpi-val paid">−${esc(s.payments_today_etb)} ${cur}</div>
+        <div class="kpi-sub">${esc(t("wa_kpi_tx_count", { count: s.payment_count }))}</div>
+      </div>
+      <div class="kpi-card clickable" data-action="nav-tab" data-tab="customers">
+        <div class="kpi-label">${esc(t("wa_kpi_customers_total"))}</div>
+        <div class="kpi-val">${ins.total_customers}</div>
+        <div class="kpi-sub">🟢 ${esc(t("wa_kpi_linked_sub", { linked: ins.linked_customers_count }))}</div>
+      </div>
+      <div class="kpi-card clickable" data-action="jump-overdue">
+        <div class="kpi-label">${esc(t("wa_kpi_overdue_7d"))}</div>
+        <div class="kpi-val ${ins.overdue_7d_count > 0 ? "warn" : ""}">${esc(ins.overdue_7d_etb)} ${cur}</div>
+        <div class="kpi-sub">${esc(t("wa_kpi_debtors_sub", { count: ins.overdue_7d_count }))}</div>
+      </div>
+    </div>
+
+    <!-- Top Debtors Table -->
+    <div class="panel">
+      <div class="panel-header">
+        <h2 class="panel-title">📋 ${esc(t("wa_top_debtors_title"))}</h2>
+        <button class="link-btn" data-action="nav-tab" data-tab="owes">${esc(t("wa_view_all"))}</button>
+      </div>
+      ${
+        ins.top_debtors.length === 0
+          ? `<div class="empty-box" style="border:none">${esc(t("who_owes_empty"))}</div>`
+          : `
+          <div class="table-wrap">
+            <table class="ledger-table">
+              <thead>
+                <tr>
+                  <th>${esc(t("wa_col_customer"))}</th>
+                  <th class="num-col">${esc(t("label_owed"))}</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                ${ins.top_debtors
+                  .map(
+                    (c) => `
+                  <tr class="clickable-row" data-action="open-ledger" data-cid="${c.id}">
+                    <td>
+                      <div style="font-weight:700">${c.is_linked ? "🟢" : "⚪"} ${esc(c.display_name)}</div>
+                      <span class="time-sub">⏳ ${esc(formatAge(c.days_overdue))}</span>
+                    </td>
+                    <td class="num-col" style="color:var(--owed)">${esc(c.balance_etb)} ${cur}</td>
+                    <td class="num-col">
+                      <button class="btn btn-sm btn-owed" data-action="open-entry" data-type="credit" data-cid="${c.id}">+</button>
+                      <button class="btn btn-sm btn-paid" data-action="open-entry" data-type="payment" data-cid="${c.id}">💵</button>
+                    </td>
+                  </tr>
+                `
+                  )
+                  .join("")}
+              </tbody>
+            </table>
+          </div>
+        `
+      }
+    </div>
+
+    <!-- Recent Shop-Wide Transactions Table -->
+    <div class="panel">
+      <div class="panel-header">
+        <h2 class="panel-title">📜 ${esc(t("wa_recent_tx_title"))}</h2>
+        <button class="link-btn" data-action="nav-tab" data-tab="history">${esc(t("wa_view_all"))}</button>
+      </div>
+      ${
+        ins.recent_entries.length === 0
+          ? `<div class="empty-box" style="border:none">${esc(t("customer_ledger_empty"))}</div>`
+          : renderShopHistoryTableHtml(ins.recent_entries)
+      }
+    </div>
   `;
 }
 
+function renderShopHistoryTableHtml(rows) {
+  return `
+    <div class="table-wrap">
+      <table class="ledger-table">
+        <thead>
+          <tr>
+            <th>${esc(t("wa_col_date"))}</th>
+            <th>${esc(t("wa_col_customer"))}</th>
+            <th>${esc(t("wa_col_item"))}</th>
+            <th class="num-col">${esc(t("wa_col_credit"))}</th>
+            <th class="num-col">${esc(t("wa_col_paid"))}</th>
+            <th>${esc(t("wa_col_status"))}</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rows
+            .map((r) => {
+              const isCr = r.entry_type === "credit";
+              return `
+                <tr class="clickable-row" data-action="open-ledger" data-cid="${r.customer_id}">
+                  <td class="date-cell">
+                    ${esc(r.date_label)}
+                    <span class="time-sub">${esc(r.time_label || "")}</span>
+                  </td>
+                  <td style="font-weight:700;white-space:nowrap">${esc(r.customer_name)}</td>
+                  <td>${renderItemTakenCell(r.note, r.entry_type)}</td>
+                  <td class="num-col" style="color:var(--owed)">${isCr ? `+${esc(r.amount_etb)}` : "—"}</td>
+                  <td class="num-col" style="color:var(--paid)">${!isCr ? `−${esc(r.amount_etb)}` : "—"}</td>
+                  <td>${renderStatusBadge(r.confirmation_status)}</td>
+                </tr>
+              `;
+            })
+            .join("")}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+/* =========================================================================
+ * TAB 2: DEDICATED SHOP HISTORY PAGE & SEARCHABLE TABLE
+ * ========================================================================= */
+function renderOwnerHistoryTab() {
+  const hd = state.historyData || {
+    total_entries: 0,
+    filtered_credit_etb: "0",
+    filtered_paid_etb: "0",
+    page: 0,
+    total_pages: 1,
+    items: [],
+  };
+
+  return `
+    <input
+      class="search-box"
+      id="history-search-input"
+      type="search"
+      placeholder="${esc(t("wa_history_search_placeholder"))}"
+      value="${esc(state.historyQuery)}"
+    />
+
+    <div class="filter-pills">
+      <button class="pill-btn ${state.historyFilter === "all" ? "active" : ""}" data-action="hist-filter" data-filter="all">
+        ${esc(t("wa_filter_all"))}
+      </button>
+      <button class="pill-btn ${state.historyFilter === "credit" ? "active" : ""}" data-action="hist-filter" data-filter="credit">
+        ➕ ${esc(t("wa_filter_credit"))}
+      </button>
+      <button class="pill-btn ${state.historyFilter === "payment" ? "active" : ""}" data-action="hist-filter" data-filter="payment">
+        💵 ${esc(t("wa_filter_payment"))}
+      </button>
+      <button class="pill-btn ${state.historyFilter === "disputed" ? "active" : ""}" data-action="hist-filter" data-filter="disputed">
+        ${esc(t("wa_filter_disputed"))}
+      </button>
+    </div>
+
+    <div class="panel">
+      <div class="panel-header">
+        <span style="font-size:12px;font-weight:700;color:var(--text-secondary)">
+          ${esc(
+            t("wa_history_summary", {
+              count: hd.total_entries,
+              credit: hd.filtered_credit_etb,
+              paid: hd.filtered_paid_etb,
+              currency: t("currency_etb"),
+            })
+          )}
+        </span>
+      </div>
+      ${
+        hd.items.length === 0
+          ? `<div class="empty-box" style="border:none">${esc(t("customer_ledger_empty"))}</div>`
+          : renderShopHistoryTableHtml(hd.items)
+      }
+      ${
+        hd.total_pages > 1
+          ? `
+        <div class="pagination-bar">
+          <button class="pill-btn" data-action="hist-page" data-page="${hd.page - 1}" ${hd.page <= 0 ? "disabled" : ""}>
+            ${esc(t("btn_prev_page"))}
+          </button>
+          <span>${hd.page + 1} / ${hd.total_pages}</span>
+          <button class="pill-btn" data-action="hist-page" data-page="${hd.page + 1}" ${hd.page + 1 >= hd.total_pages ? "disabled" : ""}>
+            ${esc(t("btn_next_page"))}
+          </button>
+        </div>
+      `
+          : ""
+      }
+    </div>
+  `;
+}
+
+/* =========================================================================
+ * TAB 3: WHO OWES ME TABLE
+ * ========================================================================= */
 function renderOwnerOwesTab() {
   const d = state.owesData;
   const cur = esc(t("currency_etb"));
@@ -318,59 +755,116 @@ function renderOwnerOwesTab() {
       </button>
     </div>
 
-    <div class="kpi-card" style="margin-bottom:12px">
-      <div class="kpi-label">${esc(t("wa_kpi_total_owed"))} (${items.length})</div>
-      <div class="kpi-val owed">${esc(totalOwed)} ${cur}</div>
+    <div class="panel">
+      <div class="panel-header">
+        <h2 class="panel-title">${esc(t("wa_kpi_total_owed"))} (${items.length})</h2>
+        <strong style="color:var(--owed);font-size:15px">${esc(totalOwed)} ${cur}</strong>
+      </div>
+      ${
+        items.length === 0
+          ? `<div class="empty-box" style="border:none;white-space:pre-line">${esc(t("who_owes_empty"))}</div>`
+          : `
+          <div class="table-wrap">
+            <table class="ledger-table">
+              <thead>
+                <tr>
+                  <th>${esc(t("wa_col_customer"))}</th>
+                  <th class="num-col">${esc(t("label_owed"))}</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                ${items
+                  .map(
+                    (c) => `
+                  <tr class="clickable-row" data-action="open-ledger" data-cid="${c.id}">
+                    <td>
+                      <div style="font-weight:700">${c.is_linked ? "🟢" : "⚪"} ${esc(c.display_name)}</div>
+                      <span class="time-sub">⏳ ${esc(formatAge(c.days_overdue))}</span>
+                    </td>
+                    <td class="num-col" style="color:var(--owed)">${esc(c.balance_etb)} ${cur}</td>
+                    <td class="num-col">
+                      <button class="btn btn-sm btn-outline" data-action="remind-cust" data-cid="${c.id}">🔔</button>
+                      <button class="btn btn-sm btn-paid" data-action="open-entry" data-type="payment" data-cid="${c.id}">${esc(t("btn_cust_payment"))}</button>
+                    </td>
+                  </tr>
+                `
+                  )
+                  .join("")}
+              </tbody>
+            </table>
+          </div>
+        `
+      }
     </div>
-
-    ${
-      items.length === 0
-        ? `<div class="empty-box" style="white-space:pre-line">${esc(t("who_owes_empty"))}</div>`
-        : items
-            .map(
-              (c) => `
-            <div class="list-card">
-              <div class="cust-main" data-action="open-ledger" data-cid="${c.id}">
-                <div class="cust-name">${c.is_linked ? "🟢" : "⚪"} ${esc(c.display_name)}</div>
-                <div class="cust-meta">
-                  ${renderBalanceBadge("owed", c.balance_etb)}
-                  <span style="margin-left:6px">⏳ ${esc(formatAge(c.days_overdue))}</span>
-                </div>
-              </div>
-              <div class="row-actions">
-                <button class="btn btn-sm btn-outline" data-action="remind-cust" data-cid="${c.id}">🔔</button>
-                <button class="btn btn-sm btn-paid" data-action="open-entry" data-type="payment" data-cid="${c.id}">${esc(t("btn_cust_payment"))}</button>
-              </div>
-            </div>
-          `
-            )
-            .join("")
-    }
   `;
 }
 
+/* =========================================================================
+ * TAB 4: CUSTOMERS DIRECTORY TABLE
+ * ========================================================================= */
 function renderOwnerCustomersTab() {
   const custs = filteredCustomers();
   return `
-    <button class="btn btn-primary btn-block" style="margin-bottom:12px" data-action="open-add-customer">
-      ${esc(t("btn_add_customer"))}
-    </button>
-    <input
-      class="search-box"
-      id="cust-search-input"
-      type="search"
-      placeholder="${esc(t("wa_search_placeholder"))}"
-      value="${esc(state.searchQuery)}"
-    />
-    ${
-      custs.length === 0
-        ? `<div class="empty-box">${esc(
-            state.customers.length === 0
-              ? t("customers_empty")
-              : t("customers_search_none", { query: state.searchQuery })
-          )}</div>`
-        : custs.map(renderCustomerRow).join("")
-    }
+    <div style="display:flex;gap:8px;margin-bottom:10px">
+      <input
+        class="search-box"
+        style="margin-bottom:0;flex:1"
+        id="cust-search-input"
+        type="search"
+        placeholder="${esc(t("wa_search_placeholder"))}"
+        value="${esc(state.searchQuery)}"
+      />
+      <button class="btn btn-primary" data-action="open-add-customer" style="white-space:nowrap">
+        ${esc(t("btn_add_customer"))}
+      </button>
+    </div>
+
+    <div class="panel">
+      <div class="panel-header">
+        <h2 class="panel-title">👥 ${esc(t("wa_tab_customers"))} (${custs.length})</h2>
+      </div>
+      ${
+        custs.length === 0
+          ? `<div class="empty-box" style="border:none">${esc(
+              state.customers.length === 0
+                ? t("customers_empty")
+                : t("customers_search_none", { query: state.searchQuery })
+            )}</div>`
+          : `
+          <div class="table-wrap">
+            <table class="ledger-table">
+              <thead>
+                <tr>
+                  <th>${esc(t("wa_col_customer"))}</th>
+                  <th class="num-col">${esc(t("wa_col_balance"))}</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                ${custs
+                  .map(
+                    (c) => `
+                  <tr class="clickable-row" data-action="open-ledger" data-cid="${c.id}">
+                    <td>
+                      <div style="font-weight:700">${c.is_linked ? "🟢" : "⚪"} ${esc(c.display_name)}</div>
+                      ${c.phone ? `<span class="time-sub">${esc(c.phone)}</span>` : ""}
+                    </td>
+                    <td class="num-col">${renderBalanceBadge(c.balance_type, c.balance_etb)}</td>
+                    <td class="num-col">
+                      <button class="btn btn-sm btn-owed" data-action="open-entry" data-type="credit" data-cid="${c.id}">${esc(t("btn_cust_credit"))}</button>
+                      <button class="btn btn-sm btn-paid" data-action="open-entry" data-type="payment" data-cid="${c.id}">${esc(t("btn_cust_payment"))}</button>
+                    </td>
+                  </tr>
+                `
+                  )
+                  .join("")}
+              </tbody>
+            </table>
+          </div>
+        `
+      }
+    </div>
   `;
 }
 
@@ -395,6 +889,9 @@ function renderOwnerSettingsTab() {
   `;
 }
 
+/* =========================================================================
+ * CUSTOMER MODE (MY TABS) WITH ITEMIZED TABLE
+ * ========================================================================= */
 function renderCustomerMyTabsMode() {
   const switchBtn = state.shop
     ? `<button class="pill-btn" data-action="switch-mode" data-mode="owner">${esc(t("wa_switch_to_my_shop"))}</button>`
@@ -430,6 +927,9 @@ function renderCustomerMyTabsMode() {
   `;
 }
 
+/* =========================================================================
+ * ACTION MODALS / SHEETS
+ * ========================================================================= */
 function renderSheet() {
   const s = state.sheet;
   if (!s) return "";
@@ -444,7 +944,7 @@ function renderSheet() {
     const calc = evaluateEtbSum(s.amountRaw || "");
     const calcPreview =
       calc.ok && calc.isMultiTerm
-        ? `<div style="font-weight:800;color:var(--primary)">${esc(
+        ? `<div style="font-weight:800;color:var(--primary);margin-bottom:8px">${esc(
             t("wa_calc_total", { total: calc.formattedEtb, currency: t("currency_etb") })
           )}</div>`
         : "";
@@ -572,69 +1072,6 @@ function renderSheet() {
     `;
   }
 
-  if (s.kind === "ledger") {
-    const lp = s.ledger;
-    const c = lp.customer;
-    const items = lp.items || [];
-    return `
-      <div class="sheet-backdrop" data-action="backdrop-close">
-        <div class="sheet">
-          <div class="sheet-header">
-            <h2 class="sheet-title">${c.is_linked ? "🟢" : "⚪"} ${esc(c.display_name)}</h2>
-            <button class="pill-btn" data-action="close-sheet">✖️</button>
-          </div>
-          <div style="font-size:13px;color:var(--muted);margin-bottom:8px">
-            📞 ${esc(c.phone || t("phone_none"))} · 📊 ${esc(lp.total_credit_etb)} / ${esc(lp.total_paid_etb)} ${cur}
-          </div>
-          <div style="margin-bottom:12px">${renderBalanceBadge(c.balance_type, c.balance_etb)}</div>
-
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">
-            <button class="btn btn-owed" data-action="open-entry" data-type="credit" data-cid="${c.id}">${esc(t("btn_cust_credit"))}</button>
-            <button class="btn btn-paid" data-action="open-entry" data-type="payment" data-cid="${c.id}">${esc(t("btn_cust_payment"))}</button>
-          </div>
-          <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px">
-            ${c.balance_santim > 0 ? `<button class="btn btn-sm btn-outline" data-action="remind-cust" data-cid="${c.id}">${esc(t("btn_cust_remind"))}</button>` : ""}
-            <button class="btn btn-sm btn-outline" data-action="invite-qr" data-cid="${c.id}">${esc(t("btn_cust_link_qr"))}</button>
-            <button class="btn btn-sm btn-outline" data-action="edit-cust" data-cid="${c.id}">${esc(t("btn_cust_edit"))}</button>
-            <button class="btn btn-sm btn-danger" data-action="ask-delete-cust" data-cid="${c.id}">${esc(t("btn_cust_delete"))}</button>
-          </div>
-
-          ${
-            items.length === 0
-              ? `<div class="empty-box">${esc(t("customer_ledger_empty"))}</div>`
-              : items
-                  .map((it) => {
-                    const stBadge =
-                      it.confirmation_status === "confirmed"
-                        ? " ✅"
-                        : it.confirmation_status === "disputed"
-                        ? " ⚠️"
-                        : "";
-                    const sign = it.entry_type === "credit" ? "➕" : "💵";
-                    return `
-                    <div class="list-card" style="align-items:flex-start">
-                      <div style="flex:1">
-                        <div style="font-weight:700;font-size:14px">
-                          ${sign} ${esc(it.amount_etb)} ${cur}${stBadge}
-                          <span style="font-weight:400;font-size:12px;color:var(--muted)"> · ${esc(it.date_label)}</span>
-                        </div>
-                        ${it.note ? `<div style="font-size:13px">${esc(it.note)}</div>` : ""}
-                        <div style="margin-top:4px">${renderBalanceBadge(it.running_balance_type, it.running_balance_etb)}</div>
-                      </div>
-                      <div class="row-actions">
-                        ${it.can_undo ? `<button class="btn btn-sm btn-outline" data-action="undo-entry" data-eid="${it.entry_id}" data-cid="${c.id}">↩️</button>` : ""}
-                        ${it.can_void_dispute ? `<button class="btn btn-sm btn-danger" data-action="void-dispute" data-eid="${it.entry_id}" data-cid="${c.id}">🗑</button>` : ""}
-                      </div>
-                    </div>
-                  `;
-                  })
-                  .join("")
-          }
-        </div>
-      </div>
-    `;
-  }
-
   if (s.kind === "qr") {
     return `
       <div class="sheet-backdrop" data-action="backdrop-close">
@@ -729,41 +1166,53 @@ function renderSheet() {
           ${
             td.items.length === 0
               ? `<div class="empty-box">${esc(t("customer_ledger_empty"))}</div>`
-              : td.items
-                  .map((it) => {
-                    const stBadge =
-                      it.confirmation_status === "confirmed"
-                        ? " ✅"
-                        : it.confirmation_status === "disputed"
-                        ? " ⚠️"
-                        : "";
-                    return `
-                    <div class="list-card" style="flex-direction:column;align-items:stretch">
-                      <div style="display:flex;justify-content:space-between;align-items:center">
-                        <strong>${it.entry_type === "credit" ? "➕" : "💵"} ${esc(it.amount_etb)} ${cur}${stBadge}</strong>
-                        <span style="font-size:12px;color:var(--muted)">${esc(it.date_label)}</span>
-                      </div>
-                      ${it.note ? `<div style="font-size:13px;margin-top:2px">${esc(it.note)}</div>` : ""}
-                      ${
-                        it.confirmation_status === "pending"
-                          ? `
-                        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">
-                          <button class="btn btn-sm btn-paid" data-action="respond-entry" data-eid="${it.entry_id}" data-decision="confirmed" data-cid="${c.id}">
-                            ${esc(t("btn_entry_correct"))}
-                          </button>
-                          <button class="btn btn-sm btn-danger" data-action="respond-entry" data-eid="${it.entry_id}" data-decision="disputed" data-cid="${c.id}">
-                            ${esc(t("btn_entry_wrong"))}
-                          </button>
-                        </div>
-                      `
-                          : ""
-                      }
-                    </div>
-                  `;
-                  })
-                  .join("")
+              : `
+              <div class="table-wrap">
+                <table class="ledger-table">
+                  <thead>
+                    <tr>
+                      <th>${esc(t("wa_col_date"))}</th>
+                      <th>${esc(t("wa_col_item"))}</th>
+                      <th class="num-col">${esc(t("wa_col_amount"))}</th>
+                      <th>${esc(t("wa_col_status"))}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${td.items
+                      .map((it) => {
+                        const isCr = it.entry_type === "credit";
+                        return `
+                          <tr>
+                            <td class="date-cell">
+                              ${esc(it.date_label)}
+                              <span class="time-sub">${esc(it.time_label || "")}</span>
+                            </td>
+                            <td>${renderItemTakenCell(it.note, it.entry_type)}</td>
+                            <td class="num-col" style="${isCr ? "color:var(--owed)" : "color:var(--paid)"}">
+                              ${isCr ? "+" : "−"}${esc(it.amount_etb)} ${cur}
+                            </td>
+                            <td>
+                              ${
+                                it.confirmation_status === "pending"
+                                  ? `
+                                <div style="display:flex;gap:4px">
+                                  <button class="btn btn-sm btn-paid" data-action="respond-entry" data-eid="${it.entry_id}" data-decision="confirmed" data-cid="${c.id}">✅</button>
+                                  <button class="btn btn-sm btn-danger" data-action="respond-entry" data-eid="${it.entry_id}" data-decision="disputed" data-cid="${c.id}">❌</button>
+                                </div>
+                              `
+                                  : renderStatusBadge(it.confirmation_status)
+                              }
+                            </td>
+                          </tr>
+                        `;
+                      })
+                      .join("")}
+                  </tbody>
+                </table>
+              </div>
+            `
           }
-          <button class="btn btn-danger btn-block" style="margin-top:12px" data-action="self-unlink" data-cid="${c.id}">
+          <button class="btn btn-danger btn-block" style="margin-top:14px" data-action="self-unlink" data-cid="${c.id}">
             ${esc(t("btn_unlink_self"))}
           </button>
         </div>
@@ -776,6 +1225,7 @@ function renderSheet() {
 
 function renderApp() {
   renderOfflineBanner();
+  syncTelegramBackButton();
   const app = document.getElementById("app");
   if (!state.locales) return;
 
@@ -789,14 +1239,20 @@ function renderApp() {
     return;
   }
 
-  // Owner Mode
+  // Dedicated Full-Page Customer Detail & Itemized History
+  if (state.customerDetail) {
+    app.innerHTML = renderCustomerDetailPage() + renderSheet();
+    return;
+  }
+
   const tabsSwitchBtn =
     state.linkedTabs.length > 0
       ? `<button class="pill-btn" data-action="switch-mode" data-mode="customer">${esc(t("wa_switch_to_my_tabs"))}</button>`
       : "";
 
   let tabBody = "";
-  if (state.activeTab === "home") tabBody = renderOwnerHomeTab();
+  if (state.activeTab === "home") tabBody = renderOwnerDashboardTab();
+  else if (state.activeTab === "history") tabBody = renderOwnerHistoryTab();
   else if (state.activeTab === "owes") tabBody = renderOwnerOwesTab();
   else if (state.activeTab === "customers") tabBody = renderOwnerCustomersTab();
   else tabBody = renderOwnerSettingsTab();
@@ -814,6 +1270,9 @@ function renderApp() {
       <button class="${state.activeTab === "home" ? "active" : ""}" data-action="nav-tab" data-tab="home">
         <span class="nav-icon">🏠</span><span>${esc(t("wa_tab_home"))}</span>
       </button>
+      <button class="${state.activeTab === "history" ? "active" : ""}" data-action="nav-tab" data-tab="history">
+        <span class="nav-icon">📜</span><span>${esc(t("wa_tab_history"))}</span>
+      </button>
       <button class="${state.activeTab === "owes" ? "active" : ""}" data-action="nav-tab" data-tab="owes">
         <span class="nav-icon">📋</span><span>${esc(t("wa_tab_owes"))}</span>
       </button>
@@ -826,14 +1285,6 @@ function renderApp() {
     </nav>
     ${renderSheet()}
   `;
-}
-
-async function openCustomerLedger(cid) {
-  const res = await apiFetch(`/api/customers/${cid}/ledger`);
-  if (res.ok) {
-    state.sheet = { kind: "ledger", ledger: res.data };
-    renderApp();
-  }
 }
 
 async function submitEntry({ confirmOverpayment = false } = {}) {
@@ -885,7 +1336,9 @@ async function submitEntry({ confirmOverpayment = false } = {}) {
 
   haptic("medium");
   const savedCustomer = res.data.customer;
+  state.sheet = null;
   await refreshBootstrap();
+  await openCustomerDetailPage(savedCustomer.id);
   if (!savedCustomer.is_linked && res.data.share_text) {
     state.sheet = {
       kind: "copy_modal",
@@ -893,12 +1346,10 @@ async function submitEntry({ confirmOverpayment = false } = {}) {
       copyText: res.data.share_text,
     };
     renderApp();
-  } else {
-    state.sheet = null;
-    await openCustomerLedger(savedCustomer.id);
   }
 }
 
+let historySearchDebounce = null;
 document.addEventListener("input", (ev) => {
   const target = ev.target;
   if (target.id === "cust-search-input") {
@@ -910,6 +1361,18 @@ document.addEventListener("input", (ev) => {
       nextInput.focus();
       nextInput.setSelectionRange(pos, pos);
     }
+  } else if (target.id === "history-search-input") {
+    const val = target.value;
+    state.historyQuery = val;
+    clearTimeout(historySearchDebounce);
+    historySearchDebounce = setTimeout(async () => {
+      await loadShopHistory({ filter: state.historyFilter, query: val, page: 0 });
+      const nextInput = document.getElementById("history-search-input");
+      if (nextInput) {
+        nextInput.focus();
+        nextInput.setSelectionRange(val.length, val.length);
+      }
+    }, 220);
   } else if (target.id === "entry-amount-input" && state.sheet) {
     state.sheet.amountRaw = target.value;
     state.sheet.errorMsg = "";
@@ -973,7 +1436,7 @@ document.addEventListener("submit", async (ev) => {
     const cid = res.data.customer.id;
     state.sheet = null;
     await refreshBootstrap();
-    await openCustomerLedger(cid);
+    await openCustomerDetailPage(cid);
   } else if (id === "rename-shop-form") {
     const newName = document.getElementById("rename-shop-input").value;
     const res = await apiFetch("/api/settings", {
@@ -994,9 +1457,19 @@ document.addEventListener("click", async (ev) => {
   if (!btn) return;
   const action = btn.dataset.action;
 
+  // Prevent row click when clicking an action button inside a table row
+  if (action !== "open-ledger") {
+    ev.stopPropagation();
+  }
+
   if (action === "backdrop-close" && ev.target !== btn) return;
   if (action === "backdrop-close" || action === "close-sheet") {
     state.sheet = null;
+    renderApp();
+    return;
+  }
+  if (action === "close-customer-detail") {
+    state.customerDetail = null;
     renderApp();
     return;
   }
@@ -1011,14 +1484,54 @@ document.addEventListener("click", async (ev) => {
   }
   if (action === "switch-mode") {
     state.mode = btn.dataset.mode;
+    state.customerDetail = null;
     state.sheet = null;
     renderApp();
     return;
   }
   if (action === "nav-tab") {
+    state.customerDetail = null;
     state.activeTab = btn.dataset.tab;
     if (state.activeTab === "owes") await loadWhoOwes(state.owesSort);
+    else if (state.activeTab === "history") await loadShopHistory();
     else renderApp();
+    return;
+  }
+  if (action === "jump-history") {
+    state.customerDetail = null;
+    state.activeTab = "history";
+    await loadShopHistory({ filter: btn.dataset.filter || "all", query: "", page: 0 });
+    return;
+  }
+  if (action === "jump-disputed") {
+    state.customerDetail = null;
+    state.activeTab = "history";
+    await loadShopHistory({ filter: "disputed", query: "", page: 0 });
+    return;
+  }
+  if (action === "jump-overdue") {
+    state.customerDetail = null;
+    state.activeTab = "owes";
+    await loadWhoOwes("age");
+    return;
+  }
+  if (action === "hist-filter") {
+    await loadShopHistory({ filter: btn.dataset.filter, query: state.historyQuery, page: 0 });
+    return;
+  }
+  if (action === "hist-page") {
+    const nextP = Number(btn.dataset.page);
+    if (nextP >= 0) {
+      await loadShopHistory({
+        filter: state.historyFilter,
+        query: state.historyQuery,
+        page: nextP,
+      });
+    }
+    return;
+  }
+  if (action === "cust-filter" && state.customerDetail) {
+    await openCustomerDetailPage(state.customerDetail.cid, btn.dataset.filter, 0);
     return;
   }
   if (action === "sort-owes") {
@@ -1043,19 +1556,20 @@ document.addEventListener("click", async (ev) => {
       const cid = res.data.customer.id;
       state.sheet = null;
       await refreshBootstrap();
-      await openCustomerLedger(cid);
+      await openCustomerDetailPage(cid);
     }
     return;
   }
   if (action === "open-ledger") {
-    await openCustomerLedger(Number(btn.dataset.cid));
+    state.sheet = null;
+    await openCustomerDetailPage(Number(btn.dataset.cid));
     return;
   }
   if (action === "open-entry") {
     const cid = Number(btn.dataset.cid);
     const c =
       state.customers.find((x) => x.id === cid) ||
-      (state.sheet && state.sheet.ledger && state.sheet.ledger.customer);
+      (state.customerDetail && state.customerDetail.data.customer);
     if (!c) return;
     state.sheet = {
       kind: "entry",
@@ -1095,7 +1609,7 @@ document.addEventListener("click", async (ev) => {
       return;
     }
     await refreshBootstrap();
-    await openCustomerLedger(Number(btn.dataset.cid));
+    await openCustomerDetailPage(Number(btn.dataset.cid), state.customerDetail ? state.customerDetail.filter : "all");
     return;
   }
   if (action === "void-dispute") {
@@ -1107,7 +1621,7 @@ document.addEventListener("click", async (ev) => {
       return;
     }
     await refreshBootstrap();
-    await openCustomerLedger(Number(btn.dataset.cid));
+    await openCustomerDetailPage(Number(btn.dataset.cid), state.customerDetail ? state.customerDetail.filter : "all");
     return;
   }
   if (action === "invite-qr") {
@@ -1148,8 +1662,8 @@ document.addEventListener("click", async (ev) => {
     await copyToClipboard(btn.dataset.text || "");
     return;
   }
-  if (action === "edit-cust" && state.sheet && state.sheet.ledger) {
-    const c = state.sheet.ledger.customer;
+  if (action === "edit-cust" && state.customerDetail) {
+    const c = state.customerDetail.data.customer;
     state.sheet = {
       kind: "edit_customer",
       customerId: c.id,
@@ -1159,8 +1673,8 @@ document.addEventListener("click", async (ev) => {
     renderApp();
     return;
   }
-  if (action === "ask-delete-cust" && state.sheet && state.sheet.ledger) {
-    state.sheet = { kind: "confirm_delete", customer: state.sheet.ledger.customer };
+  if (action === "ask-delete-cust" && state.customerDetail) {
+    state.sheet = { kind: "confirm_delete", customer: state.customerDetail.data.customer };
     renderApp();
     return;
   }
@@ -1170,6 +1684,7 @@ document.addEventListener("click", async (ev) => {
     });
     if (res.ok) {
       state.sheet = null;
+      state.customerDetail = null;
       await refreshBootstrap();
     }
     return;
@@ -1181,6 +1696,9 @@ document.addEventListener("click", async (ev) => {
       body: JSON.stringify({ language: nextLang }),
     });
     await refreshBootstrap();
+    if (state.customerDetail) {
+      await openCustomerDetailPage(state.customerDetail.cid, state.customerDetail.filter);
+    }
     return;
   }
   if (action === "toggle-summary") {

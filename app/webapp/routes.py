@@ -37,8 +37,11 @@ from app.services.ledger import (
 )
 from app.services.lists import (
     CustomerLedgerPage,
+    ShopHistoryRow,
     compute_days_since_eat,
     get_customer_ledger_page,
+    get_dashboard_insights,
+    get_shop_history_page,
     get_who_owes_me_page,
 )
 from app.services.onboarding import (
@@ -65,7 +68,7 @@ from app.services.summary import (
     mark_customer_reminded,
     toggle_shop_daily_summary,
 )
-from app.utils.ethiopian_cal import format_date_for_lang
+from app.utils.ethiopian_cal import format_date_for_lang, format_time_eat
 from app.utils.money import (
     MoneyParseError,
     format_etb,
@@ -104,6 +107,24 @@ def _serialize_customer(c: Customer, now: datetime | None = None) -> dict[str, A
     }
 
 
+def _serialize_history_row(row: ShopHistoryRow, lang: str) -> dict[str, Any]:
+    return {
+        "entry_id": row.entry_id,
+        "customer_id": row.customer_id,
+        "customer_name": row.customer_name,
+        "entry_type": row.entry_type,
+        "amount_santim": row.amount_santim,
+        "amount_etb": format_etb(row.amount_santim),
+        "balance_after_santim": row.balance_after_santim,
+        "balance_after_etb": format_etb(abs(row.balance_after_santim)),
+        "balance_after_type": _balance_kind(row.balance_after_santim),
+        "note": row.note,
+        "confirmation_status": row.confirmation_status,
+        "date_label": format_date_for_lang(row.created_at, lang),
+        "time_label": format_time_eat(row.created_at),
+    }
+
+
 def _serialize_ledger_page(
     ledger_page: CustomerLedgerPage, lang: str, include_owner_actions: bool
 ) -> dict[str, Any]:
@@ -128,6 +149,7 @@ def _serialize_ledger_page(
                 "note": item.note,
                 "confirmation_status": item.confirmation_status,
                 "date_label": format_date_for_lang(item.created_at, lang),
+                "time_label": format_time_eat(item.created_at),
                 "can_undo": include_owner_actions and (0 <= age_sec <= UNDO_WINDOW_SECONDS),
                 "can_void_dispute": include_owner_actions
                 and item.confirmation_status == "disputed",
@@ -143,6 +165,8 @@ def _serialize_ledger_page(
         "customer": _serialize_customer(ledger_page.customer),
         "total_credit_etb": format_etb(ledger_page.total_credit_santim),
         "total_paid_etb": format_etb(ledger_page.total_paid_santim),
+        "credit_entries_count": ledger_page.credit_entries_count,
+        "payment_entries_count": ledger_page.payment_entries_count,
         "total_entries": ledger_page.total_entries,
         "page": ledger_page.page,
         "total_pages": total_pages,
@@ -197,6 +221,7 @@ def register_api_routes(app: web.Application) -> None:
 
         shop_payload = None
         summary_payload = None
+        insights_payload = None
         customers_payload: list[dict[str, Any]] = []
 
         if db_shop is not None:
@@ -218,6 +243,29 @@ def register_api_routes(app: web.Application) -> None:
                 "total_outstanding_etb": format_etb(stats.total_outstanding_santim),
                 "debtors_count": stats.debtors_count,
             }
+            now_utc = datetime.now(timezone.utc)
+            ins = await get_dashboard_insights(session, db_shop.id, now=now_utc)
+            insights_payload = {
+                "total_customers": ins.total_customers,
+                "linked_customers_count": ins.linked_customers_count,
+                "customer_credit_count": ins.customer_credit_count,
+                "customer_credit_total_etb": format_etb(
+                    ins.customer_credit_total_santim
+                ),
+                "disputed_entries_count": ins.disputed_entries_count,
+                "overdue_7d_count": ins.overdue_7d_count,
+                "overdue_7d_etb": format_etb(ins.overdue_7d_santim),
+                "top_debtors": [
+                    {
+                        **_serialize_customer(d.customer, now=now_utc),
+                        "days_overdue": d.days_overdue,
+                    }
+                    for d in ins.top_debtors
+                ],
+                "recent_entries": [
+                    _serialize_history_row(r, lang) for r in ins.recent_entries
+                ],
+            }
             cust_stmt = (
                 select(Customer)
                 .where(Customer.shop_id == db_shop.id)
@@ -225,7 +273,6 @@ def register_api_routes(app: web.Application) -> None:
                 .limit(300)
             )
             cust_rows = list((await session.execute(cust_stmt)).scalars().all())
-            now_utc = datetime.now(timezone.utc)
             customers_payload = [_serialize_customer(c, now=now_utc) for c in cust_rows]
 
         tabs = await list_linked_tabs_for_user(session, auth_user.telegram_id)
@@ -256,6 +303,7 @@ def register_api_routes(app: web.Application) -> None:
                 "locales": i18n.export_all(),
                 "shop": shop_payload,
                 "summary": summary_payload,
+                "insights": insights_payload,
                 "customers": customers_payload,
                 "linked_tabs": tabs_payload,
             }
@@ -473,16 +521,68 @@ def register_api_routes(app: web.Application) -> None:
         cid = int(request.match_info["customer_id"])
         raw_page = request.query.get("page", "0")
         page = int(raw_page) if raw_page.isdigit() else 0
+        entry_filter = request.query.get("filter", "all")
+        if entry_filter not in ("all", "credit", "payment"):
+            entry_filter = "all"
 
         ledger_page = await get_customer_ledger_page(
-            session, db_shop.id, cid, page=page, page_size=20
+            session,
+            db_shop.id,
+            cid,
+            page=page,
+            page_size=100,
+            entry_filter=entry_filter,
         )
         if ledger_page is None:
             return _json_error(404, i18n, lang, "err_customer_not_found")
 
         data = _serialize_ledger_page(ledger_page, lang, include_owner_actions=True)
         data["ok"] = True
+        data["filter"] = entry_filter
         return web.json_response(data)
+
+    @routes.get("/api/history")
+    async def api_shop_history(request: web.Request) -> web.Response:
+        session: AsyncSession = request["session"]
+        auth_user: AuthenticatedWebUser = request["auth_user"]
+        i18n: I18nCatalog = request.app[I18N_KEY]
+
+        db_user, db_shop = await get_user_and_shop(session, auth_user.telegram_id)
+        lang = db_user.language if db_user is not None else DEFAULT_LANG
+        if db_shop is None:
+            return _json_error(403, i18n, lang, "err_customer_not_found")
+
+        filter_type = request.query.get("type", "all")
+        if filter_type not in ("all", "credit", "payment", "disputed"):
+            filter_type = "all"
+        q = request.query.get("q", "")
+        raw_page = request.query.get("page", "0")
+        page = int(raw_page) if raw_page.isdigit() else 0
+
+        hist = await get_shop_history_page(
+            session,
+            db_shop.id,
+            filter_type=filter_type,
+            search_query=q,
+            page=page,
+            page_size=40,
+        )
+        total_pages = max(
+            1, (hist.total_entries + hist.page_size - 1) // hist.page_size
+        )
+        return web.json_response(
+            {
+                "ok": True,
+                "filter_type": filter_type,
+                "query": q,
+                "total_entries": hist.total_entries,
+                "filtered_credit_etb": format_etb(hist.filtered_credit_santim),
+                "filtered_paid_etb": format_etb(hist.filtered_paid_santim),
+                "page": hist.page,
+                "total_pages": total_pages,
+                "items": [_serialize_history_row(r, lang) for r in hist.items],
+            }
+        )
 
     @routes.get("/api/who-owes")
     async def api_who_owes(request: web.Request) -> web.Response:
