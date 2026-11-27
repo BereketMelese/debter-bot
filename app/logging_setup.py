@@ -49,6 +49,7 @@ def setup_logging(level: str = "INFO") -> None:
     root.setLevel(numeric_level)
     root.addHandler(handler)
 
-    # Prevent aiogram & SQLAlchemy from dumping raw Telegram updates or SQL parameters
+    # Prevent aiogram, aiohttp & SQLAlchemy from dumping raw updates, URLs or SQL params
     logging.getLogger("aiogram.event").setLevel(logging.WARNING)
+    logging.getLogger("aiohttp.access").setLevel(logging.WARNING)
     logging.getLogger("sqlalchemy.engine").setLevel(logging.WARNING)

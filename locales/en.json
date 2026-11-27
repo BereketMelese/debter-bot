@@ -17,6 +17,7 @@
   "btn_who_owes": "📋 Who Owes Me",
   "btn_customers_settings": "👥 Customers & Settings",
   "btn_my_tabs": "🧾 My Tabs",
+  "btn_open_mini_app": "📱 Open App",
   "btn_customer_lang": "🌐 ወደ አማርኛ ቀይር",
   "settings_panel": "🏪 Shop: {shop_name}\n🌐 Language: English\n📊 Daily Summary: {summary_status}\n\nChoose an option:",
   "summary_status_on": "On — 8:30 PM EAT ✅",

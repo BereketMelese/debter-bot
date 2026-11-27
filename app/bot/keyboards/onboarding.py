@@ -5,6 +5,7 @@ from aiogram.types import (
     InlineKeyboardMarkup,
     KeyboardButton,
     ReplyKeyboardMarkup,
+    WebAppInfo,
 )
 
 from app.i18n import I18nCatalog
@@ -122,6 +123,24 @@ def cancel_inline_keyboard(
                 InlineKeyboardButton(
                     text=t("btn_cancel"),
                     callback_data=callback_data,
+                )
+            ]
+        ]
+    )
+
+
+def mini_app_launch_keyboard(
+    t: Callable[..., str], public_https_url: str
+) -> InlineKeyboardMarkup | None:
+    url = public_https_url.strip()
+    if not url.startswith("https://"):
+        return None
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text=t("btn_open_mini_app"),
+                    web_app=WebAppInfo(url=url),
                 )
             ]
         ]

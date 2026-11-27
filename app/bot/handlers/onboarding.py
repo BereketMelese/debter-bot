@@ -12,6 +12,7 @@ from app.bot.keyboards.onboarding import (
     cancel_inline_keyboard,
     home_reply_keyboard,
     language_keyboard,
+    mini_app_launch_keyboard,
     privacy_consent_keyboard,
     settings_inline_keyboard,
 )
@@ -77,6 +78,7 @@ async def cmd_start(
     db_shop: Shop | None,
     has_linked_tabs: bool,
     lang: str,
+    settings: Settings,
     i18n: I18nCatalog,
     t: Callable[..., str],
 ) -> None:
@@ -105,6 +107,9 @@ async def cmd_start(
             t("home_dashboard", shop_name=db_shop.name),
             reply_markup=home_reply_keyboard(t, include_my_tabs=has_linked_tabs),
         )
+        app_kb = mini_app_launch_keyboard(t, settings.webapp_public_url)
+        if app_kb is not None:
+            await message.answer(t("btn_open_mini_app"), reply_markup=app_kb)
         return
 
     if has_linked_tabs and message.from_user is not None:

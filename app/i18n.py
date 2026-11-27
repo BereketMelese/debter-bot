@@ -53,5 +53,9 @@ class I18nCatalog:
         """Return all language variants of a key (e.g. for matching ReplyKeyboard buttons)."""
         return frozenset(self._catalogs[lang][key] for lang in SUPPORTED_LANGS)
 
+    def export_all(self) -> dict[str, dict[str, str]]:
+        """Export translation dictionaries for the companion Mini App."""
+        return {lang: dict(entries) for lang, entries in self._catalogs.items()}
+
 
 catalog = I18nCatalog()

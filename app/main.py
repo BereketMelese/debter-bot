@@ -1,8 +1,10 @@
 import asyncio
 import logging
 
+from aiohttp import web
 from aiogram import Bot, Dispatcher
-from aiogram.exceptions import TelegramUnauthorizedError
+from aiogram.exceptions import TelegramBadRequest, TelegramUnauthorizedError
+from aiogram.types import MenuButtonDefault, MenuButtonWebApp, WebAppInfo
 from aiogram.utils.token import TokenValidationError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
@@ -22,6 +24,7 @@ from app.db.fsm_storage import SQLAlchemyFSMStorage
 from app.i18n import I18nCatalog, catalog
 from app.logging_setup import setup_logging
 from app.ops.backup import prune_stale_fsm_states
+from app.webapp.server import create_webapp, start_webapp_server
 
 logger = logging.getLogger(__name__)
 
@@ -93,11 +96,36 @@ async def run_bot() -> None:
 
     dp = create_dispatcher(session_factory=session_factory, settings=settings)
 
+    web_runner: web.AppRunner | None = None
+    if settings.webapp_enabled:
+        webapp = create_webapp(
+            session_factory=session_factory,
+            settings=settings,
+            bot=bot,
+        )
+        web_runner = await start_webapp_server(
+            webapp, host=settings.webapp_host, port=settings.webapp_port
+        )
+
     logger.info("Starting ደብተር Bot in long-polling mode...")
     scheduler_task = asyncio.create_task(
         daily_summary_scheduler_loop(bot, session_factory)
     )
     try:
+        pub_url = settings.webapp_public_url.strip()
+        try:
+            if pub_url.startswith("https://"):
+                await bot.set_chat_menu_button(
+                    menu_button=MenuButtonWebApp(
+                        text=catalog.get("am", "btn_open_mini_app"),
+                        web_app=WebAppInfo(url=pub_url),
+                    )
+                )
+            else:
+                await bot.set_chat_menu_button(menu_button=MenuButtonDefault())
+        except TelegramBadRequest:
+            logger.warning("Could not update Telegram chat menu button")
+
         await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
     except TelegramUnauthorizedError:
         logger.error(
@@ -111,6 +139,8 @@ async def run_bot() -> None:
             await scheduler_task
         except asyncio.CancelledError:
             pass
+        if web_runner is not None:
+            await web_runner.cleanup()
         await bot.session.close()
         await engine.dispose()
 
