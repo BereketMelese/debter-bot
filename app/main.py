@@ -11,12 +11,17 @@ from app.bot.handlers.ledger import build_ledger_router
 from app.bot.handlers.lists import build_lists_router
 from app.bot.handlers.onboarding import build_onboarding_router
 from app.bot.handlers.optin import build_optin_router
+from app.bot.handlers.summary import (
+    build_summary_router,
+    daily_summary_scheduler_loop,
+)
 from app.bot.middlewares.context import DbAndI18nMiddleware, PerUserLockMiddleware
 from app.config import Settings, get_settings
 from app.db.base import Base, build_engine, build_session_factory
 from app.db.fsm_storage import SQLAlchemyFSMStorage
 from app.i18n import I18nCatalog, catalog
 from app.logging_setup import setup_logging
+from app.ops.backup import prune_stale_fsm_states
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +49,7 @@ def create_dispatcher(
     dp.include_router(build_ledger_router())
     dp.include_router(build_lists_router())
     dp.include_router(build_optin_router())
+    dp.include_router(build_summary_router())
     return dp
 
 
@@ -72,6 +78,9 @@ async def run_bot() -> None:
     await init_schema(engine)
     session_factory = build_session_factory(engine)
 
+    async with session_factory() as maint_session:
+        await prune_stale_fsm_states(maint_session)
+
     try:
         bot = Bot(token=settings.bot_token.strip())
     except TokenValidationError:
@@ -85,6 +94,9 @@ async def run_bot() -> None:
     dp = create_dispatcher(session_factory=session_factory, settings=settings)
 
     logger.info("Starting ደብተር Bot in long-polling mode...")
+    scheduler_task = asyncio.create_task(
+        daily_summary_scheduler_loop(bot, session_factory)
+    )
     try:
         await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
     except TelegramUnauthorizedError:
@@ -94,6 +106,11 @@ async def run_bot() -> None:
         )
         raise SystemExit(1)
     finally:
+        scheduler_task.cancel()
+        try:
+            await scheduler_task
+        except asyncio.CancelledError:
+            pass
         await bot.session.close()
         await engine.dispose()
 

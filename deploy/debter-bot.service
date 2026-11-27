@@ -1,0 +1,27 @@
+[Unit]
+Description=ደብተር Bot (Debter Telegram Credit Book)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=debter
+Group=debter
+WorkingDirectory=/opt/debter-bot
+EnvironmentFile=/opt/debter-bot/.env
+Environment="TZ=Africa/Addis_Ababa"
+ExecStartPre=/opt/debter-bot/.venv/bin/alembic upgrade head
+ExecStart=/opt/debter-bot/.venv/bin/python -m app.main
+Restart=always
+RestartSec=5
+
+# Security hardening (Proclamation No. 1321/2024 defence-in-depth)
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/opt/debter-bot/data
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

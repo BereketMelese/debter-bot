@@ -249,6 +249,13 @@ async def msg_onboarding_shop_name(
     )
 
 
+def render_settings_panel_text(shop: Shop, t: Callable[..., str]) -> str:
+    status_key = (
+        "summary_status_on" if shop.daily_summary_enabled else "summary_status_off"
+    )
+    return t("settings_panel", shop_name=shop.name, summary_status=t(status_key))
+
+
 async def cb_open_settings(
     callback: CallbackQuery,
     state: FSMContext,
@@ -263,8 +270,8 @@ async def cb_open_settings(
     msg = callback.message if isinstance(callback.message, Message) else None
     await safe_edit_text(
         msg,
-        text=t("settings_panel", shop_name=db_shop.name),
-        reply_markup=settings_inline_keyboard(t),
+        text=render_settings_panel_text(db_shop, t),
+        reply_markup=settings_inline_keyboard(t, db_shop.daily_summary_enabled),
     )
     await callback.answer()
 
@@ -291,8 +298,10 @@ async def cb_toggle_language(
     msg = callback.message if isinstance(callback.message, Message) else None
     await safe_edit_text(
         msg,
-        text=new_t("settings_panel", shop_name=db_shop.name),
-        reply_markup=settings_inline_keyboard(new_t),
+        text=render_settings_panel_text(db_shop, new_t),
+        reply_markup=settings_inline_keyboard(
+            new_t, db_shop.daily_summary_enabled
+        ),
     )
     await callback.answer(new_t("cb_language_updated"))
     if msg is not None:

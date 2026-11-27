@@ -2,6 +2,14 @@
 
 Telegram digital credit book for neighbourhood shops, kiosks, pharmacies, and boutiques in Ethiopia.
 
+## Features
+1. **Shop Owner Onboarding**: `/start`, Amharic-first / English toggle, Proclamation No. 1321/2024 privacy consent, shop setup.
+2. **Customers**: Add by name/nickname + optional normalized Ethiopian/E.164 phone, duplicate-name warning, instant search, edit, and permanent cascading delete.
+3. **Credit & Payment Entries**: Exact integer **santim** storage (`1 ETB = 100 santim`), fast inline notes (`"150 ዳቦ"`), 3-tap full payment (`💯 ሙሉ ክፍያ`), overpayment customer-credit confirmation, 5-minute Undo, and unlinked copyable receipts.
+4. **Customer Ledger & "Who Owes Me"**: Chronological running balances, Ethiopian Calendar dates in Amharic (`ኅዳር 18፣ 2019`), and debtors sorted by highest amount or FIFO oldest unpaid debt.
+5. **Customer Opt-In & Confirmations**: In-memory PNG QR code + single-use deep links, customer consent, live `ትክክል ✅` / `ስህተት ❌` dispute alerts, owner dispute-void, multi-shop `🧾 የእኔ ዱቤ`, and self-unlink.
+6. **Reminders & Daily Summary**: 1-tap polite reminders (with 12h anti-spam cooldown + unlinked copyable fallback) and 8:30 PM EAT (`ምሽቱ 2:30`) daily summary on active days.
+
 ## Quickstart (Local Development)
 
 1. **Create environment & install dependencies**:
@@ -14,9 +22,10 @@ Telegram digital credit book for neighbourhood shops, kiosks, pharmacies, and bo
    cp .env.example .env
    # Edit .env and paste your BOT_TOKEN from @BotFather
    ```
-3. **Run database migrations**:
+3. **Run database migrations & healthcheck**:
    ```bash
    .venv/bin/alembic upgrade head
+   .venv/bin/python -m app.ops.healthcheck
    ```
 4. **Start the bot**:
    ```bash
@@ -26,3 +35,5 @@ Telegram digital credit book for neighbourhood shops, kiosks, pharmacies, and bo
    ```bash
    .venv/bin/pytest -v
    ```
+
+See [DEPLOYMENT.md](./DEPLOYMENT.md) for `systemd`, Docker Compose, encrypted online SQLite backups, and Ethiopian VPS hosting instructions.

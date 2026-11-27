@@ -1,0 +1,10 @@
+[Unit]
+Description=Run ደብተር Bot SQLite Backup Daily at 02:00 EAT
+
+[Timer]
+OnCalendar=*-*-* 02:00:00 Africa/Addis_Ababa
+Persistent=true
+RandomizedDelaySec=120
+
+[Install]
+WantedBy=timers.target

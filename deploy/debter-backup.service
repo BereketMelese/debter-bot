@@ -1,0 +1,11 @@
+[Unit]
+Description=ደብተር Bot Online Verified SQLite Backup
+
+[Service]
+Type=oneshot
+User=debter
+Group=debter
+WorkingDirectory=/opt/debter-bot
+EnvironmentFile=/opt/debter-bot/.env
+ExecStart=/bin/bash /opt/debter-bot/deploy/backup-encrypted.sh
+UMask=0077

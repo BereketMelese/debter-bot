@@ -1,0 +1,17 @@
+services:
+  debter-bot:
+    build: .
+    container_name: debter-bot
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - DATABASE_URL=sqlite+aiosqlite:////app/data/debter.db
+      - TZ=Africa/Addis_Ababa
+    volumes:
+      - ./data:/app/data
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

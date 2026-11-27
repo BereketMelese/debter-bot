@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +24,10 @@ def build_engine(database_url: str) -> AsyncEngine:
     if is_sqlite and url.database and url.database != ":memory:":
         db_path = Path(url.database)
         db_path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            os.chmod(db_path.parent, 0o700)
+        except OSError:
+            pass
 
     engine = create_async_engine(
         database_url,
