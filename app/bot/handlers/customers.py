@@ -26,6 +26,7 @@ from app.bot.keyboards.customers import (
 )
 from app.bot.keyboards.onboarding import cancel_inline_keyboard, language_keyboard
 from app.bot.states import CustomerStates, OnboardingStates
+from app.config import Settings
 from app.db.models import Customer, Shop
 from app.i18n import I18nCatalog
 from app.services.lists import get_customer_ledger_page
@@ -64,9 +65,16 @@ async def _build_customers_list_view(
     shop_id: int,
     page: int,
     t: Callable[..., str],
+    public_https_url: str = "",
 ) -> tuple[str, object]:
     items, total, safe_page = await list_customers_page(session, shop_id, page=page)
-    kb = customers_hub_keyboard(t, items, page=safe_page, total=total)
+    kb = customers_hub_keyboard(
+        t,
+        items,
+        page=safe_page,
+        total=total,
+        public_https_url=public_https_url,
+    )
     text = (
         t("customers_empty")
         if total == 0
@@ -80,6 +88,7 @@ async def msg_open_customers_hub(
     state: FSMContext,
     session: AsyncSession,
     db_shop: Shop | None,
+    settings: Settings,
     i18n: I18nCatalog,
     t: Callable[..., str],
 ) -> None:
@@ -92,7 +101,13 @@ async def msg_open_customers_hub(
         )
         return
 
-    text, kb = await _build_customers_list_view(session, db_shop.id, page=0, t=t)
+    text, kb = await _build_customers_list_view(
+        session,
+        db_shop.id,
+        page=0,
+        t=t,
+        public_https_url=settings.webapp_public_url,
+    )
     await state.set_state(CustomerStates.browsing_customers)
     await message.answer(text, reply_markup=kb)
 

@@ -1,6 +1,6 @@
 from typing import Callable
 
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
 
 from app.db.models import Customer
 from app.services.customers import CUSTOMERS_PAGE_SIZE
@@ -30,15 +30,27 @@ def customers_hub_keyboard(
     page: int,
     total: int,
     page_size: int = CUSTOMERS_PAGE_SIZE,
+    public_https_url: str = "",
 ) -> InlineKeyboardMarkup:
-    rows: list[list[InlineKeyboardButton]] = [
+    rows: list[list[InlineKeyboardButton]] = []
+    clean_url = public_https_url.strip()
+    if clean_url.startswith("https://"):
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=t("btn_open_mini_app"),
+                    web_app=WebAppInfo(url=clean_url),
+                )
+            ]
+        )
+    rows.append(
         [
             InlineKeyboardButton(
                 text=t("btn_add_customer"),
                 callback_data="cust:add",
             )
         ]
-    ]
+    )
 
     for c in customers:
         rows.append(

@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
 """
 One-command local phone tester for ደብተር Bot + Telegram Mini App:
-1. Starts a free Cloudflare HTTPS tunnel (`cloudflared tunnel --url http://127.0.0.1:<port>`)
-2. Extracts the live https://*.trycloudflare.com URL automatically
-3. Launches `python -m app.main` with WEBAPP_PUBLIC_URL set to that tunnel URL
-4. Cleans up both processes cleanly on Ctrl+C
+1. Automatically stops any stale local `python -m app.main` holding port 8080 / polling
+2. Starts a free Cloudflare HTTPS tunnel (`cloudflared tunnel --url http://127.0.0.1:<port>`)
+3. Extracts the live https://*.trycloudflare.com URL automatically
+4. Launches `python -m app.main` with WEBAPP_PUBLIC_URL set to that tunnel URL
+5. Cleans up both processes cleanly on Ctrl+C
 """
 from pathlib import Path
 import os
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -29,6 +31,49 @@ def extract_trycloudflare_url(text: str) -> str | None:
     return match.group(1) if match else None
 
 
+def _is_port_in_use(port: int) -> bool:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.settimeout(0.3)
+        return s.connect_ex(("127.0.0.1", port)) == 0
+
+
+def _stop_stale_local_bot_processes() -> None:
+    """Terminate any earlier `python -m app.main` process from this repo so ports & polling don't collide."""
+    my_pid = os.getpid()
+    proc = subprocess.run(
+        ["pgrep", "-f", "python.*-m app\\.main"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    pids = [
+        int(line.strip())
+        for line in proc.stdout.splitlines()
+        if line.strip().isdigit() and int(line.strip()) != my_pid
+    ]
+    if not pids:
+        return
+
+    print(f"⚠️ Stopping earlier running `app.main` instance(s) {pids} so they don't steal updates or port 8080...")
+    for pid in pids:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+
+    for _ in range(25):
+        still_alive = []
+        for pid in pids:
+            try:
+                os.kill(pid, 0)
+                still_alive.append(pid)
+            except ProcessLookupError:
+                pass
+        if not still_alive:
+            break
+        time.sleep(0.2)
+
+
 def main() -> None:
     cloudflared_bin = shutil.which("cloudflared")
     if cloudflared_bin is None:
@@ -41,6 +86,16 @@ def main() -> None:
         raise SystemExit(1)
 
     settings = get_settings()
+    _stop_stale_local_bot_processes()
+
+    if _is_port_in_use(settings.webapp_port):
+        print(
+            f"ERROR: Port {settings.webapp_port} is still occupied by another program. "
+            f"Free port {settings.webapp_port} or change WEBAPP_PORT in .env.",
+            file=sys.stderr,
+        )
+        raise SystemExit(1)
+
     local_url = f"http://127.0.0.1:{settings.webapp_port}"
     print(f"🚀 Starting Cloudflare HTTPS Quick Tunnel -> {local_url} ...")
 

@@ -77,15 +77,28 @@ def customer_only_reply_keyboard(t: Callable[..., str]) -> ReplyKeyboardMarkup:
 
 
 def settings_inline_keyboard(
-    t: Callable[..., str], daily_summary_enabled: bool = True
+    t: Callable[..., str],
+    daily_summary_enabled: bool = True,
+    public_https_url: str = "",
 ) -> InlineKeyboardMarkup:
     toggle_summary_text = (
         t("btn_toggle_summary_off")
         if daily_summary_enabled
         else t("btn_toggle_summary_on")
     )
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
+    rows: list[list[InlineKeyboardButton]] = []
+    clean_url = public_https_url.strip()
+    if clean_url.startswith("https://"):
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=t("btn_open_mini_app"),
+                    web_app=WebAppInfo(url=clean_url),
+                )
+            ]
+        )
+    rows.extend(
+        [
             [
                 InlineKeyboardButton(
                     text=toggle_summary_text,
@@ -112,6 +125,7 @@ def settings_inline_keyboard(
             ],
         ]
     )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def cancel_inline_keyboard(

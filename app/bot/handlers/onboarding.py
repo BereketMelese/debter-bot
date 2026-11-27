@@ -1,11 +1,17 @@
 import logging
 from typing import Callable
 
-from aiogram import F, Router
+from aiogram import Bot, F, Router
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
+from aiogram.types import (
+    CallbackQuery,
+    InlineKeyboardMarkup,
+    MenuButtonWebApp,
+    Message,
+    WebAppInfo,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.bot.keyboards.onboarding import (
@@ -69,8 +75,27 @@ async def safe_clear_markup(message: Message | None) -> None:
         pass
 
 
+async def _sync_chat_webapp_menu_button(
+    bot: Bot, chat_id: int, public_url: str, t: Callable[..., str]
+) -> None:
+    clean_url = public_url.strip()
+    if not clean_url.startswith("https://"):
+        return
+    try:
+        await bot.set_chat_menu_button(
+            chat_id=chat_id,
+            menu_button=MenuButtonWebApp(
+                text=t("btn_open_mini_app"),
+                web_app=WebAppInfo(url=clean_url),
+            ),
+        )
+    except TelegramBadRequest:
+        pass
+
+
 async def cmd_start(
     message: Message,
+    bot: Bot,
     command: CommandObject,
     state: FSMContext,
     session: AsyncSession,
@@ -88,6 +113,10 @@ async def cmd_start(
     )
 
     await state.clear()
+    await _sync_chat_webapp_menu_button(
+        bot, message.chat.id, settings.webapp_public_url, t
+    )
+    app_kb = mini_app_launch_keyboard(t, settings.webapp_public_url)
 
     # Deep-link customer invite (/start inv_<token>)
     if command.args and command.args.startswith("inv_"):
@@ -107,7 +136,6 @@ async def cmd_start(
             t("home_dashboard", shop_name=db_shop.name),
             reply_markup=home_reply_keyboard(t, include_my_tabs=has_linked_tabs),
         )
-        app_kb = mini_app_launch_keyboard(t, settings.webapp_public_url)
         if app_kb is not None:
             await message.answer(t("btn_open_mini_app"), reply_markup=app_kb)
         return
@@ -116,6 +144,8 @@ async def cmd_start(
         await send_customer_my_tabs_message(
             message, session, message.from_user.id, db_shop, t
         )
+        if app_kb is not None:
+            await message.answer(t("btn_open_mini_app"), reply_markup=app_kb)
         return
 
     await state.set_state(OnboardingStates.waiting_language)
@@ -123,6 +153,22 @@ async def cmd_start(
         t("welcome_choose_lang"),
         reply_markup=language_keyboard(i18n),
     )
+    if app_kb is not None:
+        await message.answer(t("btn_open_mini_app"), reply_markup=app_kb)
+
+
+async def cmd_open_app(
+    message: Message,
+    bot: Bot,
+    settings: Settings,
+    t: Callable[..., str],
+) -> None:
+    await _sync_chat_webapp_menu_button(
+        bot, message.chat.id, settings.webapp_public_url, t
+    )
+    app_kb = mini_app_launch_keyboard(t, settings.webapp_public_url)
+    if app_kb is not None:
+        await message.answer(t("btn_open_mini_app"), reply_markup=app_kb)
 
 
 async def cmd_new_shop(
@@ -252,6 +298,9 @@ async def msg_onboarding_shop_name(
         t("onboarding_complete", shop_name=shop.name),
         reply_markup=home_reply_keyboard(t, include_my_tabs=has_linked_tabs),
     )
+    app_kb = mini_app_launch_keyboard(t, settings.webapp_public_url)
+    if app_kb is not None:
+        await message.answer(t("btn_open_mini_app"), reply_markup=app_kb)
 
 
 def render_settings_panel_text(shop: Shop, t: Callable[..., str]) -> str:
@@ -265,6 +314,7 @@ async def cb_open_settings(
     callback: CallbackQuery,
     state: FSMContext,
     db_shop: Shop | None,
+    settings: Settings,
     t: Callable[..., str],
 ) -> None:
     await state.clear()
@@ -276,7 +326,9 @@ async def cb_open_settings(
     await safe_edit_text(
         msg,
         text=render_settings_panel_text(db_shop, t),
-        reply_markup=settings_inline_keyboard(t, db_shop.daily_summary_enabled),
+        reply_markup=settings_inline_keyboard(
+            t, db_shop.daily_summary_enabled, settings.webapp_public_url
+        ),
     )
     await callback.answer()
 
@@ -388,6 +440,7 @@ async def cb_cancel(
 def build_onboarding_router() -> Router:
     router = Router(name="onboarding")
     router.message.register(cmd_start, CommandStart())
+    router.message.register(cmd_open_app, Command("app"))
     router.message.register(cmd_new_shop, Command("newshop"))
     router.callback_query.register(
         cb_choose_language, F.data.in_({"ob:lang:am", "ob:lang:en"})
