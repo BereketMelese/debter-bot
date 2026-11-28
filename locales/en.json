@@ -272,5 +272,7 @@
   "wa_confirm_undo_desc": "Reverse this {amount} {currency} entry? The customer's balance will be recalculated automatically.",
   "wa_confirm_void_title": "Void Disputed Entry",
   "wa_confirm_void_desc": "Permanently void this disputed {amount} {currency} entry? This action is audited and cannot be undone.",
-  "wa_btn_done": "Done"
+  "wa_btn_done": "Done",
+  "wa_my_tabs_total_owed": "Total Outstanding Across Shops",
+  "wa_my_tabs_shops_count": "Linked across {count} shops"
 }

@@ -35,6 +35,7 @@ const state = {
   historyData: null,
   // Dedicated Full-Page Customer Detail & Itemized History state
   customerDetail: null, // { data, filter: "all"|"credit"|"payment", page: 0 }
+  customerTabDetail: null, // { tabData, filter: "all"|"credit"|"payment" }
   sheet: null, // modal drawer for quick entry / add-edit / QR / confirm
   busy: false,
 };
@@ -66,7 +67,7 @@ function haptic(type = "light") {
 function syncTelegramBackButton() {
   if (!tg || !tg.BackButton) return;
   try {
-    if (state.customerDetail || state.sheet) {
+    if (state.customerDetail || state.customerTabDetail || state.sheet) {
       tg.BackButton.show();
     } else {
       tg.BackButton.hide();
@@ -82,6 +83,9 @@ if (tg && tg.BackButton) {
         renderApp();
       } else if (state.customerDetail) {
         state.customerDetail = null;
+        renderApp();
+      } else if (state.customerTabDetail) {
+        state.customerTabDetail = null;
         renderApp();
       }
     });
@@ -183,20 +187,6 @@ function renderTxIcon(entryType, isOpeningBalance = false) {
     return `<span class="tx-icon tx-icon-debt">${svgIcon("plus", "icon-sm")}</span>`;
   }
   return `<span class="tx-icon tx-icon-paid">${svgIcon("check", "icon-sm")}</span>`;
-}
-
-function renderItemTakenCell(note, entryType, recordedByName = null) {
-  const byTag = recordedByName
-    ? `<span class="time-sub">${esc(t("recorded_by_helper_tag", { name: recordedByName }))}</span>`
-    : "";
-  if (note) {
-    return `<span class="item-note-main">${esc(note)}</span>${byTag}`;
-  }
-  const fallback =
-    entryType === "credit"
-      ? t("wa_default_credit_item")
-      : t("wa_default_payment_item");
-  return `<span class="item-note-empty">${esc(fallback)}</span>${byTag}`;
 }
 
 function renderOfflineBanner() {
@@ -865,101 +855,277 @@ function renderOwnerCustomersTab() {
   `;
 }
 
+function formatSantimEtb(santim) {
+  const abs = Math.abs(Math.trunc(Number(santim) || 0));
+  const birr = Math.floor(abs / 100);
+  const cents = abs % 100;
+  const birrStr = birr.toLocaleString("en-US");
+  return cents === 0 ? birrStr : `${birrStr}.${String(cents).padStart(2, "0")}`;
+}
+
 function renderOwnerSettingsTab() {
   const shop = state.shop;
   if (state.shopRole !== "owner") {
     return `
-      <div class="kpi-card" style="margin-bottom:12px;white-space:pre-line;font-size:14px">
-        ${esc(t("helper_settings_panel", { shop_name: shop.name }))}
+      <div class="settings-group">
+        <div class="settings-row">
+          <div class="settings-row-main">
+            <div class="settings-row-title">${esc(shop.name)}</div>
+            <div class="settings-row-sub">${esc(t("badge_helper_role"))}</div>
+          </div>
+          <span class="badge neutral">${esc(t("badge_helper_role"))}</span>
+        </div>
+        <button class="settings-row clickable" data-action="toggle-lang">
+          <span class="row-inline">${svgIcon("globe", "icon-sm")} <span class="settings-row-title">${esc(t("btn_switch_lang"))}</span></span>
+          ${svgIcon("chevronRight", "icon-sm")}
+        </button>
       </div>
-      <div style="display:grid;gap:10px">
-        <button class="btn btn-outline btn-block" data-action="toggle-lang">${esc(t("btn_switch_lang"))}</button>
-        <button class="btn btn-danger btn-block" data-action="helper-leave">${esc(t("btn_helper_leave"))}</button>
-      </div>
+      <button class="btn btn-danger btn-block" data-action="helper-leave">${svgIcon("logOut", "icon-sm")} ${esc(t("btn_helper_leave"))}</button>
     `;
   }
 
   const sumStatus = shop.daily_summary_enabled
     ? t("summary_status_on")
     : t("summary_status_off");
-  const toggleBtnText = shop.daily_summary_enabled
-    ? t("btn_toggle_summary_off")
-    : t("btn_toggle_summary_on");
-  const helpersListHtml =
+  const helpersRows =
     state.helpers.length === 0
-      ? `<div style="font-size:13px;color:var(--text-secondary);margin-bottom:10px">${esc(t("helpers_empty"))}</div>`
-      : `
-        <div style="display:grid;gap:8px;margin-bottom:10px">
-          ${state.helpers
-            .map(
-              (h) => `
-            <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;background:var(--bg);border:1px solid var(--border);border-radius:8px">
-              <div>
-                <div style="font-weight:700;font-size:13px">👤 ${esc(h.display_name)}</div>
-                <span class="time-sub">${esc(h.added_date || "")}</span>
-              </div>
-              <button class="btn btn-sm btn-danger" data-action="remove-helper" data-hid="${h.id}">✖️</button>
+      ? `<div class="settings-row"><div class="settings-row-sub">${esc(t("helpers_empty"))}</div></div>`
+      : state.helpers
+          .map(
+            (h) => `
+          <div class="settings-row">
+            ${renderAvatar(h.display_name, false, true)}
+            <div class="settings-row-main">
+              <div class="settings-row-title">${esc(h.display_name)}</div>
+              <div class="settings-row-sub">${esc(h.added_date || "")}</div>
             </div>
-          `
-            )
-            .join("")}
-        </div>
-      `;
+            <button class="icon-btn icon-btn-danger" data-action="remove-helper" data-hid="${h.id}" aria-label="${esc(t("btn_remove_helper", { name: h.display_name }))}">${svgIcon("x", "icon-sm")}</button>
+          </div>
+        `
+          )
+          .join("");
 
   return `
-    <div class="kpi-card" style="margin-bottom:12px;white-space:pre-line;font-size:14px">
-      ${esc(t("settings_panel", { shop_name: shop.name, summary_status: sumStatus }))}
-    </div>
-    <div class="panel" style="padding:12px;margin-bottom:12px">
-      <div style="font-weight:800;font-size:14px;margin-bottom:6px">${esc(t("btn_manage_helpers"))}</div>
-      <div style="font-size:12px;color:var(--text-secondary);margin-bottom:10px;white-space:pre-line">
-        ${esc(t("helpers_panel_header", { shop_name: shop.name, count: state.helpers.length }).split("\n\n")[1] || "")}
+    <div class="settings-group">
+      <div class="settings-row">
+        <span class="tx-icon tx-icon-paid">${svgIcon("store", "icon-sm")}</span>
+        <div class="settings-row-main">
+          <div class="settings-row-title">${esc(shop.name)}</div>
+          <div class="settings-row-sub">${esc(sumStatus)}</div>
+        </div>
+        <button class="btn btn-sm btn-secondary" data-action="open-rename-shop">${svgIcon("edit", "icon-sm")} ${esc(t("btn_rename_shop"))}</button>
       </div>
-      ${helpersListHtml}
-      <button class="btn btn-outline btn-block" data-action="invite-helper">${esc(t("btn_invite_helper"))}</button>
     </div>
-    <div style="display:grid;gap:10px">
-      <button class="btn btn-primary btn-block" data-action="export-csv" ${state.busy ? "disabled" : ""}>${esc(t("btn_export_csv"))}</button>
-      <button class="btn btn-outline btn-block" data-action="toggle-summary">${esc(toggleBtnText)}</button>
-      <button class="btn btn-outline btn-block" data-action="toggle-lang">${esc(t("btn_switch_lang"))}</button>
-      <button class="btn btn-outline btn-block" data-action="open-rename-shop">${esc(t("btn_rename_shop"))}</button>
+
+    <div class="settings-group">
+      <div class="card-header">
+        <h2 class="card-title">${svgIcon("users", "icon-sm")} ${esc(t("btn_manage_helpers"))} (${state.helpers.length})</h2>
+      </div>
+      ${helpersRows}
+      <button class="settings-row clickable" data-action="invite-helper">
+        <span class="row-inline text-paid">${svgIcon("userPlus", "icon-sm")} <span class="settings-row-title">${esc(t("btn_invite_helper"))}</span></span>
+        ${svgIcon("chevronRight", "icon-sm")}
+      </button>
+    </div>
+
+    <div class="settings-group">
+      <button class="settings-row clickable" data-action="export-csv" ${state.busy ? "disabled" : ""}>
+        <span class="row-inline">${svgIcon("download", "icon-sm")} <span class="settings-row-title">${esc(t("btn_export_csv"))}</span></span>
+        ${svgIcon("chevronRight", "icon-sm")}
+      </button>
+      <button class="settings-row clickable" data-action="toggle-summary">
+        <span class="row-inline">${svgIcon("bell", "icon-sm")}
+          <span class="settings-row-main">
+            <div class="settings-row-title">${esc(shop.daily_summary_enabled ? t("btn_toggle_summary_off") : t("btn_toggle_summary_on"))}</div>
+            <div class="settings-row-sub">${esc(sumStatus)}</div>
+          </span>
+        </span>
+        <span class="badge ${shop.daily_summary_enabled ? "paid" : "neutral"}">${shop.daily_summary_enabled ? "ON" : "OFF"}</span>
+      </button>
+      <button class="settings-row clickable" data-action="toggle-lang">
+        <span class="row-inline">${svgIcon("globe", "icon-sm")} <span class="settings-row-title">${esc(t("btn_switch_lang"))}</span></span>
+        ${svgIcon("chevronRight", "icon-sm")}
+      </button>
     </div>
   `;
 }
 
 /* =========================================================================
- * CUSTOMER MODE (MY TABS) WITH ITEMIZED TABLE
+ * SCREEN 10 & 8: CUSTOMER MY TABS (PERSONAL FINANCIAL STATEMENT & VERIFICATION)
  * ========================================================================= */
-function renderCustomerMyTabsMode() {
-  const switchBtn = state.shop
-    ? `<button class="pill-btn" data-action="switch-mode" data-mode="owner">${esc(t("wa_switch_to_my_shop"))}</button>`
-    : `<button class="pill-btn" data-action="switch-mode" data-mode="onboarding">${esc(t("wa_open_new_shop"))}</button>`;
+function renderCustomerTabStatementPage() {
+  const td = state.customerTabDetail.tabData;
+  const activeFilter = state.customerTabDetail.filter || "all";
+  const c = td.customer;
+  const cur = esc(t("currency_etb"));
+  const allItems = td.items || [];
+  const items =
+    activeFilter === "all"
+      ? allItems
+      : allItems.filter((it) => it.entry_type === activeFilter);
 
   return `
     <div class="topbar">
-      <h1 class="topbar-title">${esc(t("wa_switch_to_my_tabs"))}</h1>
-      <div style="display:flex;gap:6px">
+      <div class="topbar-left">
+        <button class="icon-btn" data-action="close-my-tab" aria-label="${esc(t("btn_cancel"))}">${svgIcon("chevronLeft")}</button>
+        <div class="topbar-title-wrap">
+          <h1 class="topbar-title">${esc(td.shop_name)}</h1>
+          <div class="topbar-sub">${esc(c.display_name)}</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="container">
+      <div class="stat-strip">
+        <div class="kpi-card">
+          <div class="kpi-label">${esc(t("wa_cust_total_taken"))}</div>
+          <div class="kpi-val owed">${esc(td.total_credit_etb)}</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">${esc(t("wa_cust_total_paid"))}</div>
+          <div class="kpi-val paid">${esc(td.total_paid_etb)}</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">${esc(t("wa_cust_current_bal"))}</div>
+          <div class="kpi-val ${c.balance_type === "owed" ? "owed" : c.balance_type === "credit" ? "surplus" : "paid"}">${esc(c.balance_etb)} ${cur}</div>
+        </div>
+      </div>
+
+      <div class="filter-pills">
+        <button class="chip ${activeFilter === "all" ? "active" : ""}" data-action="my-tab-filter" data-filter="all">${esc(t("wa_filter_all"))} (${allItems.length})</button>
+        <button class="chip ${activeFilter === "credit" ? "active" : ""}" data-action="my-tab-filter" data-filter="credit">${esc(t("wa_filter_items_taken"))}</button>
+        <button class="chip ${activeFilter === "payment" ? "active" : ""}" data-action="my-tab-filter" data-filter="payment">${esc(t("wa_filter_payments_made"))}</button>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">${svgIcon("receipt", "icon-sm")} ${esc(t("wa_cust_records_title", { count: items.length }))}</h2>
+        </div>
+        ${
+          items.length === 0
+            ? `<div class="empty-state">${esc(t("customer_ledger_empty"))}</div>`
+            : `
+            <div class="row-list">
+              ${items
+                .map((it) => {
+                  const isCr = it.entry_type === "credit";
+                  const isOb = Boolean(it.is_opening_balance);
+                  const desc = it.note
+                    ? esc(it.note)
+                    : esc(
+                        isOb
+                          ? t("note_opening_balance")
+                          : isCr
+                          ? t("wa_default_credit_item")
+                          : t("wa_default_payment_item")
+                      );
+                  const verifyRow =
+                    it.confirmation_status === "pending"
+                      ? `
+                      <div class="quick-actions-grid" style="margin:8px 0 0;width:100%">
+                        <button class="btn btn-sm btn-paid" data-action="respond-entry" data-eid="${it.entry_id}" data-decision="confirmed" data-cid="${c.id}">
+                          ${svgIcon("check", "icon-sm")} ${esc(t("btn_entry_correct"))}
+                        </button>
+                        <button class="btn btn-sm btn-danger" data-action="respond-entry" data-eid="${it.entry_id}" data-decision="disputed" data-cid="${c.id}">
+                          ${svgIcon("x", "icon-sm")} ${esc(t("btn_entry_wrong"))}
+                        </button>
+                      </div>
+                    `
+                      : "";
+                  return `
+                    <div class="tx-row" style="flex-direction:column;align-items:stretch">
+                      <div class="row-between">
+                        <div class="row-inline" style="min-width:0;flex:1">
+                          ${renderTxIcon(it.entry_type, isOb)}
+                          <div class="row-main">
+                            <div class="row-title">${desc}</div>
+                            <div class="row-subtitle">
+                              <span>${esc(it.date_label)} · ${esc(it.time_label || "")}</span>
+                              ${isOb ? `<span class="badge opening">${esc(t("note_opening_balance"))}</span>` : ""}
+                            </div>
+                          </div>
+                        </div>
+                        <div class="row-end">
+                          <div class="row-amount ${isCr ? "text-debt" : "text-paid"}">${isCr ? "+" : "−"}${esc(it.amount_etb)} ${cur}</div>
+                          ${it.confirmation_status !== "pending" ? renderStatusBadge(it.confirmation_status) : ""}
+                        </div>
+                      </div>
+                      ${verifyRow}
+                    </div>
+                  `;
+                })
+                .join("")}
+            </div>
+          `
+        }
+      </div>
+
+      <button class="btn btn-danger btn-block" data-action="ask-self-unlink" data-cid="${c.id}" data-shop="${esc(td.shop_name)}">
+        ${svgIcon("logOut", "icon-sm")} ${esc(t("btn_unlink_self"))}
+      </button>
+    </div>
+  `;
+}
+
+function renderCustomerMyTabsMode() {
+  if (state.customerTabDetail) {
+    return renderCustomerTabStatementPage();
+  }
+  const cur = esc(t("currency_etb"));
+  const totalOwedSantim = state.linkedTabs.reduce(
+    (acc, tab) => acc + (tab.balance_santim > 0 ? tab.balance_santim : 0),
+    0
+  );
+  const switchBtn = state.shop
+    ? `<button class="chip" data-action="switch-mode" data-mode="owner">${svgIcon("store", "icon-sm")} ${esc(t("wa_switch_to_my_shop"))}</button>`
+    : `<button class="chip" data-action="switch-mode" data-mode="onboarding">${svgIcon("store", "icon-sm")} ${esc(t("wa_open_new_shop"))}</button>`;
+
+  return `
+    <div class="topbar">
+      <h1 class="topbar-title row-inline">${svgIcon("receipt", "icon-sm")} <span>${esc(t("wa_switch_to_my_tabs"))}</span></h1>
+      <div class="topbar-actions">
         ${switchBtn}
-        <button class="pill-btn" data-action="toggle-lang">${esc(t("btn_switch_lang"))}</button>
+        <button class="icon-btn" data-action="toggle-lang" aria-label="${esc(t("btn_switch_lang"))}">${svgIcon("globe", "icon-sm")}</button>
       </div>
     </div>
     <div class="container">
       ${
+        state.linkedTabs.length > 0
+          ? `
+        <div class="balance-card">
+          <div class="balance-card-label">${esc(t("wa_my_tabs_total_owed"))}</div>
+          <div class="balance-card-amount">${esc(formatSantimEtb(totalOwedSantim))} ${cur}</div>
+          <div class="balance-card-sub">${esc(t("wa_my_tabs_shops_count", { count: state.linkedTabs.length }))}</div>
+        </div>
+      `
+          : ""
+      }
+      ${
         state.linkedTabs.length === 0
-          ? `<div class="empty-box" style="white-space:pre-line">${esc(t("my_tabs_empty"))}</div>`
-          : state.linkedTabs
-              .map(
-                (tab) => `
-              <div class="list-card" data-action="open-my-tab" data-cid="${tab.customer_id}" style="cursor:pointer">
-                <div class="cust-main">
-                  <div class="cust-name">🏪 ${esc(tab.shop_name)}</div>
-                  <div class="cust-meta">👤 ${esc(tab.customer_name)}</div>
+          ? `<div class="empty-state text-preline">${esc(t("my_tabs_empty"))}</div>`
+          : `
+          <div class="card">
+            <div class="row-list">
+              ${state.linkedTabs
+                .map(
+                  (tab) => `
+                <div class="list-row clickable" data-action="open-my-tab" data-cid="${tab.customer_id}">
+                  <span class="tx-icon tx-icon-paid">${svgIcon("store", "icon-sm")}</span>
+                  <div class="row-main">
+                    <div class="row-title">${esc(tab.shop_name)}</div>
+                    <div class="row-subtitle">${esc(tab.customer_name)}</div>
+                  </div>
+                  <div class="row-end">
+                    ${renderBalanceBadge(tab.balance_type, tab.balance_etb)}
+                  </div>
+                  ${svgIcon("chevronRight", "icon-sm")}
                 </div>
-                <div>${renderBalanceBadge(tab.balance_type, tab.balance_etb)}</div>
-              </div>
-            `
-              )
-              .join("")
+              `
+                )
+                .join("")}
+            </div>
+          </div>
+        `
       }
     </div>
   `;
@@ -1181,41 +1347,24 @@ function renderSheet() {
     return `
       <div class="sheet-backdrop" data-action="backdrop-close">
         <div class="sheet">
+          <div class="sheet-handle"></div>
           <div class="sheet-header">
             <h2 class="sheet-title">${esc(isEdit ? t("btn_cust_edit") : t("btn_add_customer"))}</h2>
-            <button class="pill-btn" data-action="close-sheet">✖️</button>
+            <button class="icon-btn" data-action="close-sheet" aria-label="${esc(t("btn_cancel"))}">${svgIcon("x", "icon-sm")}</button>
           </div>
           <form id="customer-form">
-            <input
-              class="field-input"
-              id="cust-name-field"
-              type="text"
-              maxlength="60"
-              placeholder="${esc(t("ask_customer_name").split("\n")[0])}"
-              value="${esc(s.displayName || "")}"
-              required
-            />
-            <input
-              class="field-input"
-              id="cust-phone-field"
-              type="tel"
-              placeholder="${esc(t("wa_phone_placeholder"))}"
-              value="${esc(s.phone || "")}"
-            />
-            ${s.errorMsg ? `<div style="color:var(--danger);font-size:13px;margin-bottom:8px">${esc(s.errorMsg)}</div>` : ""}
+            <input class="field-input" id="cust-name-field" type="text" maxlength="60" placeholder="${esc(t("ask_customer_name").split("\n")[0])}" value="${esc(s.displayName || "")}" required />
+            <input class="field-input" id="cust-phone-field" type="tel" placeholder="${esc(t("wa_phone_placeholder"))}" value="${esc(s.phone || "")}" />
+            ${s.errorMsg ? `<div class="field-error">${esc(s.errorMsg)}</div>` : ""}
             ${
               s.dupCustomer
                 ? `
-              <div style="display:grid;gap:8px;margin-bottom:10px">
-                <button type="button" class="btn btn-outline btn-block" data-action="open-ledger" data-cid="${s.dupCustomer.id}">
-                  ${esc(t("btn_dup_open_existing"))}
-                </button>
-                <button type="button" class="btn btn-primary btn-block" data-action="force-dup-customer">
-                  ${esc(t("btn_dup_save_anyway"))}
-                </button>
+              <div class="sheet-actions">
+                <button type="button" class="btn btn-secondary btn-block" data-action="open-ledger" data-cid="${s.dupCustomer.id}">${esc(t("btn_dup_open_existing"))}</button>
+                <button type="button" class="btn btn-primary btn-block" data-action="force-dup-customer">${esc(t("btn_dup_save_anyway"))}</button>
               </div>
             `
-                : `<button class="btn btn-primary btn-block" type="submit" ${state.busy ? "disabled" : ""}>${esc(t("wa_btn_save"))}</button>`
+                : `<button class="btn btn-lg btn-primary btn-block" type="submit" ${state.busy ? "disabled" : ""}>${esc(t("wa_btn_save"))}</button>`
             }
           </form>
         </div>
@@ -1227,15 +1376,14 @@ function renderSheet() {
     return `
       <div class="sheet-backdrop" data-action="backdrop-close">
         <div class="sheet" style="text-align:center">
+          <div class="sheet-handle"></div>
           <div class="sheet-header">
             <h2 class="sheet-title">${esc(s.title || t("btn_cust_link_qr"))}</h2>
-            <button class="pill-btn" data-action="close-sheet">✖️</button>
+            <button class="icon-btn" data-action="close-sheet" aria-label="${esc(t("btn_cancel"))}">${svgIcon("x", "icon-sm")}</button>
           </div>
           <img class="qr-img" src="${esc(s.qrDataUrl)}" alt="QR Code" />
           <div class="copy-box">${esc(s.forwardText)}</div>
-          <button class="btn btn-primary btn-block" data-action="copy-text" data-text="${esc(s.forwardText)}">
-            ${esc(t("wa_btn_copy"))}
-          </button>
+          <button class="btn btn-primary btn-block" data-action="copy-text" data-text="${esc(s.forwardText)}">${svgIcon("copy", "icon-sm")} ${esc(t("wa_btn_copy"))}</button>
         </div>
       </div>
     `;
@@ -1245,18 +1393,34 @@ function renderSheet() {
     return `
       <div class="sheet-backdrop" data-action="backdrop-close">
         <div class="sheet">
+          <div class="sheet-handle"></div>
           <div class="sheet-header">
-            <h2 class="sheet-title">⚠️</h2>
-            <button class="pill-btn" data-action="close-sheet">✖️</button>
+            <h2 class="sheet-title row-inline text-warn">${svgIcon("alertTriangle")} ${esc(t("btn_helper_leave"))}</h2>
+            <button class="icon-btn" data-action="close-sheet" aria-label="${esc(t("btn_cancel"))}">${svgIcon("x", "icon-sm")}</button>
           </div>
-          <p style="white-space:pre-line;font-size:14px">${esc(
-            t("helper_leave_confirm_prompt", { shop_name: state.shop ? state.shop.name : "" })
-          )}</p>
-          <div style="display:grid;gap:8px;margin-top:12px">
-            <button class="btn btn-danger btn-block" data-action="helper-leave-yes">
-              ${esc(t("btn_helper_leave_yes"))}
-            </button>
-            <button class="btn btn-outline btn-block" data-action="close-sheet">${esc(t("btn_cancel"))}</button>
+          <p class="text-preline">${esc(t("helper_leave_confirm_prompt", { shop_name: state.shop ? state.shop.name : "" }))}</p>
+          <div class="sheet-actions">
+            <button class="btn btn-danger btn-block" data-action="helper-leave-yes">${esc(t("btn_helper_leave_yes"))}</button>
+            <button class="btn btn-secondary btn-block" data-action="close-sheet">${esc(t("btn_cancel"))}</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  if (s.kind === "confirm_self_unlink") {
+    return `
+      <div class="sheet-backdrop" data-action="backdrop-close">
+        <div class="sheet">
+          <div class="sheet-handle"></div>
+          <div class="sheet-header">
+            <h2 class="sheet-title row-inline text-warn">${svgIcon("alertTriangle")} ${esc(s.shopName)}</h2>
+            <button class="icon-btn" data-action="close-sheet" aria-label="${esc(t("btn_cancel"))}">${svgIcon("x", "icon-sm")}</button>
+          </div>
+          <p class="text-preline">${esc(t("confirm_unlink_self", { shop_name: s.shopName }))}</p>
+          <div class="sheet-actions">
+            <button class="btn btn-danger btn-block" data-action="self-unlink" data-cid="${s.customerId}">${esc(t("btn_confirm_unlink_yes"))}</button>
+            <button class="btn btn-secondary btn-block" data-action="close-sheet">${esc(t("btn_cancel"))}</button>
           </div>
         </div>
       </div>
@@ -1267,14 +1431,13 @@ function renderSheet() {
     return `
       <div class="sheet-backdrop" data-action="backdrop-close">
         <div class="sheet">
+          <div class="sheet-handle"></div>
           <div class="sheet-header">
-            <h2 class="sheet-title">${esc(s.title || "📋")}</h2>
-            <button class="pill-btn" data-action="close-sheet">✖️</button>
+            <h2 class="sheet-title">${esc(s.title || t("btn_cust_remind"))}</h2>
+            <button class="icon-btn" data-action="close-sheet" aria-label="${esc(t("btn_cancel"))}">${svgIcon("x", "icon-sm")}</button>
           </div>
           <div class="copy-box">${esc(s.copyText)}</div>
-          <button class="btn btn-primary btn-block" data-action="copy-text" data-text="${esc(s.copyText)}">
-            ${esc(t("wa_btn_copy"))}
-          </button>
+          <button class="btn btn-primary btn-block" data-action="copy-text" data-text="${esc(s.copyText)}">${svgIcon("copy", "icon-sm")} ${esc(t("wa_btn_copy"))}</button>
         </div>
       </div>
     `;
@@ -1285,11 +1448,12 @@ function renderSheet() {
     return `
       <div class="sheet-backdrop" data-action="backdrop-close">
         <div class="sheet">
+          <div class="sheet-handle"></div>
           <div class="sheet-header">
-            <h2 class="sheet-title">⚠️</h2>
-            <button class="pill-btn" data-action="close-sheet">✖️</button>
+            <h2 class="sheet-title row-inline text-debt">${svgIcon("trash")} ${esc(c.display_name)}</h2>
+            <button class="icon-btn" data-action="close-sheet" aria-label="${esc(t("btn_cancel"))}">${svgIcon("x", "icon-sm")}</button>
           </div>
-          <p style="white-space:pre-line;font-size:14px">${esc(
+          <p class="text-preline">${esc(
             t("confirm_delete_customer", {
               name: c.display_name,
               balance_label: c.balance_type === "credit" ? t("label_credit_surplus") : t("label_owed"),
@@ -1297,11 +1461,9 @@ function renderSheet() {
               currency: t("currency_etb"),
             })
           )}</p>
-          <div style="display:grid;gap:8px;margin-top:12px">
-            <button class="btn btn-danger btn-block" data-action="confirm-delete-yes" data-cid="${c.id}">
-              ${esc(t("btn_confirm_delete_yes"))}
-            </button>
-            <button class="btn btn-outline btn-block" data-action="close-sheet">${esc(t("btn_cancel"))}</button>
+          <div class="sheet-actions">
+            <button class="btn btn-danger btn-block" data-action="confirm-delete-yes" data-cid="${c.id}">${esc(t("btn_confirm_delete_yes"))}</button>
+            <button class="btn btn-secondary btn-block" data-action="close-sheet">${esc(t("btn_cancel"))}</button>
           </div>
         </div>
       </div>
@@ -1312,82 +1474,15 @@ function renderSheet() {
     return `
       <div class="sheet-backdrop" data-action="backdrop-close">
         <div class="sheet">
+          <div class="sheet-handle"></div>
           <div class="sheet-header">
             <h2 class="sheet-title">${esc(t("btn_rename_shop"))}</h2>
-            <button class="pill-btn" data-action="close-sheet">✖️</button>
+            <button class="icon-btn" data-action="close-sheet" aria-label="${esc(t("btn_cancel"))}">${svgIcon("x", "icon-sm")}</button>
           </div>
           <form id="rename-shop-form">
             <input class="field-input" id="rename-shop-input" type="text" maxlength="60" value="${esc(state.shop.name)}" required />
-            <button class="btn btn-primary btn-block" type="submit">${esc(t("wa_btn_save"))}</button>
+            <button class="btn btn-lg btn-primary btn-block" type="submit">${esc(t("wa_btn_save"))}</button>
           </form>
-        </div>
-      </div>
-    `;
-  }
-
-  if (s.kind === "my_tab_detail") {
-    const td = s.tabData;
-    const c = td.customer;
-    return `
-      <div class="sheet-backdrop" data-action="backdrop-close">
-        <div class="sheet">
-          <div class="sheet-header">
-            <h2 class="sheet-title">🏪 ${esc(td.shop_name)}</h2>
-            <button class="pill-btn" data-action="close-sheet">✖️</button>
-          </div>
-          <div style="margin-bottom:12px">${renderBalanceBadge(c.balance_type, c.balance_etb)}</div>
-          ${
-            td.items.length === 0
-              ? `<div class="empty-box">${esc(t("customer_ledger_empty"))}</div>`
-              : `
-              <div class="table-wrap">
-                <table class="ledger-table">
-                  <thead>
-                    <tr>
-                      <th>${esc(t("wa_col_date"))}</th>
-                      <th>${esc(t("wa_col_item"))}</th>
-                      <th class="num-col">${esc(t("wa_col_amount"))}</th>
-                      <th>${esc(t("wa_col_status"))}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    ${td.items
-                      .map((it) => {
-                        const isCr = it.entry_type === "credit";
-                        return `
-                          <tr>
-                            <td class="date-cell">
-                              ${esc(it.date_label)}
-                              <span class="time-sub">${esc(it.time_label || "")}</span>
-                            </td>
-                            <td>${renderItemTakenCell(it.note, it.entry_type, it.recorded_by_name)}</td>
-                            <td class="num-col" style="${isCr ? "color:var(--owed)" : "color:var(--paid)"}">
-                              ${isCr ? "+" : "−"}${esc(it.amount_etb)} ${cur}
-                            </td>
-                            <td>
-                              ${
-                                it.confirmation_status === "pending"
-                                  ? `
-                                <div style="display:flex;gap:4px">
-                                  <button class="btn btn-sm btn-paid" data-action="respond-entry" data-eid="${it.entry_id}" data-decision="confirmed" data-cid="${c.id}">✅</button>
-                                  <button class="btn btn-sm btn-danger" data-action="respond-entry" data-eid="${it.entry_id}" data-decision="disputed" data-cid="${c.id}">❌</button>
-                                </div>
-                              `
-                                  : renderStatusBadge(it.confirmation_status)
-                              }
-                            </td>
-                          </tr>
-                        `;
-                      })
-                      .join("")}
-                  </tbody>
-                </table>
-              </div>
-            `
-          }
-          <button class="btn btn-danger btn-block" style="margin-top:14px" data-action="self-unlink" data-cid="${c.id}">
-            ${esc(t("btn_unlink_self"))}
-          </button>
         </div>
       </div>
     `;
@@ -2021,9 +2116,19 @@ document.addEventListener("click", async (ev) => {
   if (action === "open-my-tab") {
     const res = await apiFetch(`/api/my-tabs/${btn.dataset.cid}`);
     if (res.ok) {
-      state.sheet = { kind: "my_tab_detail", tabData: res.data };
+      state.customerTabDetail = { tabData: res.data, filter: "all" };
       renderApp();
     }
+    return;
+  }
+  if (action === "close-my-tab") {
+    state.customerTabDetail = null;
+    renderApp();
+    return;
+  }
+  if (action === "my-tab-filter" && state.customerTabDetail) {
+    state.customerTabDetail.filter = btn.dataset.filter || "all";
+    renderApp();
     return;
   }
   if (action === "respond-entry") {
@@ -2034,12 +2139,24 @@ document.addEventListener("click", async (ev) => {
     if (res.ok) {
       const tabRes = await apiFetch(`/api/my-tabs/${btn.dataset.cid}`);
       if (tabRes.ok) {
-        state.sheet = { kind: "my_tab_detail", tabData: tabRes.data };
+        state.customerTabDetail = {
+          tabData: tabRes.data,
+          filter: state.customerTabDetail ? state.customerTabDetail.filter : "all",
+        };
         renderApp();
       }
     } else {
       showToast(res.data.message);
     }
+    return;
+  }
+  if (action === "ask-self-unlink") {
+    state.sheet = {
+      kind: "confirm_self_unlink",
+      customerId: Number(btn.dataset.cid),
+      shopName: btn.dataset.shop || "",
+    };
+    renderApp();
     return;
   }
   if (action === "self-unlink") {
@@ -2048,6 +2165,7 @@ document.addEventListener("click", async (ev) => {
     });
     if (res.ok) {
       state.sheet = null;
+      state.customerTabDetail = null;
       await refreshBootstrap();
     }
   }

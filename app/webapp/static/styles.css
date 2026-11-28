@@ -103,20 +103,7 @@ button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid 
 .row-amount{font-size:var(--text-base);font-weight:800;white-space:nowrap}
 .row-balance-sub{font-size:var(--text-xs);color:var(--muted);font-weight:600;white-space:nowrap}
 
-/* Legacy Tables */
-.list-card{padding:12px 16px;margin-bottom:8px;display:flex;align-items:center;justify-content:space-between;gap:12px}
 .row-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}
-.table-wrap{width:100%;overflow-x:auto}
-.ledger-table{width:100%;border-collapse:collapse;font-size:var(--text-sm);text-align:left}
-.ledger-table th{background:var(--thead-bg);color:var(--muted);font-size:var(--text-xs);font-weight:700;padding:8px 12px;border-bottom:1px solid var(--border);white-space:nowrap}
-.ledger-table td{padding:12px;border-bottom:1px solid var(--border);vertical-align:middle}
-.ledger-table tbody tr:last-child td{border-bottom:none}
-.clickable-row{cursor:pointer}.clickable-row:active{background:var(--bg-hover)}
-.num-col{text-align:right;white-space:nowrap;font-weight:700}
-.item-note-main{font-weight:600;word-break:break-word}
-.item-note-empty{color:var(--muted);font-style:italic}
-.date-cell{font-size:var(--text-xs);font-weight:600;white-space:nowrap}
-.time-sub{display:block;font-size:11px;color:var(--muted)}
 
 .btn,.icon-btn,.pill-btn,.chip,.link-btn{display:inline-flex;align-items:center;justify-content:center;cursor:pointer;font-weight:700;text-decoration:none}
 .btn{min-height:44px;border-radius:12px;border:1px solid transparent;padding:8px 16px;font-size:var(--text-sm);gap:8px}

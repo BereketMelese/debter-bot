@@ -272,5 +272,7 @@
   "wa_confirm_undo_desc": "ይህን የ{amount} {currency} መዝገብ መሰረዝ ይፈልጋሉ? የደንበኛው ቀሪ ሂሳብ በራስ-ሰር ይስተካከላል።",
   "wa_confirm_void_title": "አከራካሪ መዝገብ ማጽዳት",
   "wa_confirm_void_desc": "ይህን በደንበኛው «ስህተት» የተባለ {amount} {currency} መዝገብ ማጽዳት ይፈልጋሉ? ይህ እርምጃ መመለስ አይችልም።",
-  "wa_btn_done": "ጨርስ"
+  "wa_btn_done": "ጨርስ",
+  "wa_my_tabs_total_owed": "በሁሉም ሱቆች ያለብዎት ጠቅላላ ቀሪ",
+  "wa_my_tabs_shops_count": "በ{count} ሱቆች የተያያዘ"
 }
