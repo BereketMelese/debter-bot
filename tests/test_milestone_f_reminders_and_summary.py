@@ -241,7 +241,7 @@ async def test_toggle_auto_summary_off_and_manual_summary_view(
     owner_id = 60008
     shop_id = await _onboard_owner(harness, owner_id, "Piassa Boutique", lang="en")
 
-    today_eat = datetime(2026, 11, 27, 10, 0, tzinfo=timezone.utc)
+    today_eat = datetime.now(timezone.utc)
     async with harness.session_factory() as session:
         cust = await create_customer(session, shop_id, "Lensa")
         await record_ledger_entry(

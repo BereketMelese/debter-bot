@@ -2,19 +2,30 @@
 <html lang="am">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="color-scheme" content="light" />
+  <meta name="theme-color" content="#ffffff" />
   <title>ደብተር Bot</title>
   <link rel="stylesheet" href="/static/styles.css" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body>
-  <div id="offline-root"></div>
+  <div id="offline-root" role="status" aria-live="polite"></div>
   <main id="app">
-    <div class="container" style="padding-top:36px;text-align:center;color:#65707d">
-      📒 ደብተር Bot...
+    <div class="container boot-screen" aria-busy="true" aria-label="Loading">
+      <div class="skeleton-card skeleton-hero"></div>
+      <div class="skeleton-grid-2">
+        <div class="skeleton-card skeleton-btn"></div>
+        <div class="skeleton-card skeleton-btn"></div>
+      </div>
+      <div class="skeleton-card skeleton-list">
+        <div class="skeleton-line w-40"></div>
+        <div class="skeleton-line w-100"></div>
+        <div class="skeleton-line w-85"></div>
+      </div>
     </div>
   </main>
-  <div id="toast-root"></div>
+  <div id="toast-root" role="status" aria-live="polite"></div>
   <script type="module" src="/static/app.js"></script>
 </body>
 </html>
