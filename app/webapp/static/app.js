@@ -1026,67 +1026,67 @@ function renderSheet() {
   if (s.kind === "entry") {
     const c = s.customer;
     const isCredit = s.entryType === "credit";
-    const title = isCredit
-      ? `${t("btn_cust_credit")} — ${c.display_name}`
-      : `${t("btn_cust_payment")} — ${c.display_name}`;
+    const isOb = Boolean(s.isOpeningBalance) && isCredit;
+    const title = isCredit ? t("btn_cust_credit") : t("btn_cust_payment");
     const calc = evaluateEtbSum(s.amountRaw || "");
     const calcPreview =
       calc.ok && calc.isMultiTerm
-        ? `<div style="font-weight:800;color:var(--primary);margin-bottom:8px">${esc(
+        ? `<div class="calc-preview">${esc(
             t("wa_calc_total", { total: calc.formattedEtb, currency: t("currency_etb") })
           )}</div>`
         : "";
     const fullPayBtn =
       !isCredit && c.balance_santim > 0
-        ? `<button type="button" class="btn btn-paid btn-block" style="margin-bottom:10px" data-action="fill-full-pay" data-amount="${esc(
+        ? `<button type="button" class="btn btn-paid btn-block" style="margin-bottom:12px" data-action="fill-full-pay" data-amount="${esc(
             c.balance_etb.replace(/,/g, "")
-          )}">${esc(t("btn_pay_full", { amount: c.balance_etb, currency: t("currency_etb") }))}</button>`
+          )}">${svgIcon("check", "icon-sm")} ${esc(t("btn_pay_full", { amount: c.balance_etb, currency: t("currency_etb") }))}</button>`
         : "";
-
-    const openingBalChip = isCredit
-      ? `<div style="margin-bottom:8px">
-           <button type="button" class="pill-btn" data-action="fill-opening-balance">
-             ${esc(t("btn_opening_balance_chip"))}
-           </button>
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const obSection = isCredit
+      ? `<div class="field-group" style="margin-bottom:12px">
+           <div>
+             <button type="button" class="chip ${isOb ? "active" : ""}" data-action="fill-opening-balance">
+               ${svgIcon("bookOpen", "icon-sm")} ${esc(t("btn_opening_balance_chip"))}
+             </button>
+           </div>
+           ${
+             isOb
+               ? `<div class="field-hint">${esc(t("wa_opening_hint"))}</div>
+                  <label class="field-label" for="entry-date-input">${esc(t("wa_opening_date_label"))}</label>
+                  <input class="field-input" id="entry-date-input" type="date" max="${todayIso}" value="${esc(s.entryDate || "")}" />`
+               : ""
+           }
          </div>`
       : "";
 
     return `
       <div class="sheet-backdrop" data-action="backdrop-close">
         <div class="sheet">
+          <div class="sheet-handle"></div>
           <div class="sheet-header">
-            <h2 class="sheet-title">${esc(title)}</h2>
-            <button class="pill-btn" data-action="close-sheet">✖️</button>
+            <div class="row-inline">
+              ${renderAvatar(c.display_name, c.is_linked, true)}
+              <div>
+                <h2 class="sheet-title">${esc(title)}</h2>
+                <div class="topbar-sub">${esc(c.display_name)}</div>
+              </div>
+            </div>
+            <button class="icon-btn" data-action="close-sheet" aria-label="${esc(t("btn_cancel"))}">${svgIcon("x", "icon-sm")}</button>
           </div>
           <div style="margin-bottom:12px">${renderBalanceBadge(c.balance_type, c.balance_etb)}</div>
           ${fullPayBtn}
           <form id="entry-form">
             <div class="calc-row">
               <span>${esc(t("wa_calc_hint"))}</span>
-              <button type="button" class="pill-btn" data-action="append-plus">➕ +</button>
+              <button type="button" class="chip" data-action="append-plus">${svgIcon("plus", "icon-sm")} +</button>
             </div>
-            <input
-              class="field-input"
-              id="entry-amount-input"
-              type="text"
-              inputmode="decimal"
-              placeholder="150"
-              value="${esc(s.amountRaw || "")}"
-              required
-            />
+            <input class="field-input field-input-amount" id="entry-amount-input" type="text" inputmode="decimal" placeholder="150" value="${esc(s.amountRaw || "")}" required />
             ${calcPreview}
-            ${openingBalChip}
-            <input
-              class="field-input"
-              id="entry-note-input"
-              type="text"
-              maxlength="120"
-              placeholder="${esc(t("wa_note_placeholder"))}"
-              value="${esc(s.noteRaw || "")}"
-            />
-            ${s.errorMsg ? `<div style="color:var(--danger);font-size:13px;margin-bottom:8px">${esc(s.errorMsg)}</div>` : ""}
-            <button class="btn btn-primary btn-block" type="submit" ${state.busy ? "disabled" : ""}>
-              ${esc(t("wa_btn_save"))}
+            ${obSection}
+            <input class="field-input" id="entry-note-input" type="text" maxlength="120" placeholder="${esc(t("wa_note_placeholder"))}" value="${esc(s.noteRaw || "")}" />
+            ${s.errorMsg ? `<div class="field-error">${esc(s.errorMsg)}</div>` : ""}
+            <button class="btn btn-lg btn-primary btn-block" type="submit" ${state.busy ? "disabled" : ""}>
+              ${svgIcon("check", "icon-sm")} ${esc(t("wa_btn_save"))}
             </button>
           </form>
         </div>
@@ -1098,24 +1098,78 @@ function renderSheet() {
     return `
       <div class="sheet-backdrop" data-action="backdrop-close">
         <div class="sheet">
+          <div class="sheet-handle"></div>
           <div class="sheet-header">
-            <h2 class="sheet-title">⚠️</h2>
-            <button class="pill-btn" data-action="close-sheet">✖️</button>
+            <h2 class="sheet-title row-inline text-warn">${svgIcon("alertTriangle")} ${esc(s.customer.display_name)}</h2>
+            <button class="icon-btn" data-action="close-sheet" aria-label="${esc(t("btn_cancel"))}">${svgIcon("x", "icon-sm")}</button>
           </div>
-          <p style="white-space:pre-line;font-size:14px">${esc(
-            t("confirm_overpayment", {
-              name: s.customer.display_name,
-              owed_amount: s.owedEtb,
-              paid_amount: s.paidEtb,
-              surplus_amount: s.surplusEtb,
+          <div class="confirm-summary">
+            <div class="confirm-row"><span class="text-muted">${esc(t("label_owed"))}</span><strong>${esc(s.owedEtb)} ${cur}</strong></div>
+            <div class="confirm-row"><span class="text-muted">${esc(t("label_paid"))}</span><strong class="text-paid">${esc(s.paidEtb)} ${cur}</strong></div>
+            <div class="confirm-row"><span class="text-muted">${esc(t("label_credit_surplus"))}</span><strong class="text-surplus">${esc(s.surplusEtb)} ${cur}</strong></div>
+          </div>
+          <div class="sheet-actions">
+            <button class="btn btn-lg btn-primary btn-block" data-action="confirm-overpay-submit" ${state.busy ? "disabled" : ""}>
+              ${svgIcon("check", "icon-sm")} ${esc(t("btn_confirm_overpay_yes"))}
+            </button>
+            <button class="btn btn-secondary btn-block" data-action="close-sheet">${esc(t("btn_cancel"))}</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  if (s.kind === "receipt") {
+    const c = s.customer;
+    const isCr = s.entry.entry_type === "credit";
+    return `
+      <div class="sheet-backdrop" data-action="backdrop-close">
+        <div class="sheet">
+          <div class="sheet-handle"></div>
+          <div class="sheet-header">
+            <h2 class="sheet-title row-inline text-paid">${svgIcon("check")} ${esc(t("wa_receipt_saved_title"))}</h2>
+            <button class="icon-btn" data-action="close-sheet" aria-label="${esc(t("wa_btn_done"))}">${svgIcon("x", "icon-sm")}</button>
+          </div>
+          <div class="confirm-summary">
+            <div class="confirm-row"><span class="text-muted">${esc(t("wa_col_customer"))}</span><strong>${esc(c.display_name)}</strong></div>
+            <div class="confirm-row"><span class="text-muted">${esc(t("wa_col_amount"))}</span><strong class="${isCr ? "text-debt" : "text-paid"}">${isCr ? "+" : "−"}${esc(s.entry.amount_etb)} ${cur}</strong></div>
+            <div class="confirm-row"><span class="text-muted">${esc(t("wa_cust_current_bal"))}</span>${renderBalanceBadge(c.balance_type, c.balance_etb)}</div>
+          </div>
+          ${s.shareText ? `<div class="copy-box">${esc(s.shareText)}</div>` : ""}
+          <div class="sheet-actions">
+            ${
+              s.shareText
+                ? `<button class="btn btn-secondary btn-block" data-action="copy-text" data-text="${esc(s.shareText)}">${svgIcon("copy", "icon-sm")} ${esc(t("wa_btn_copy"))}</button>`
+                : ""
+            }
+            <button class="btn btn-primary btn-block" data-action="close-sheet">${esc(t("wa_btn_done"))}</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  if (s.kind === "confirm_undo" || s.kind === "confirm_void_dispute") {
+    const isUndo = s.kind === "confirm_undo";
+    return `
+      <div class="sheet-backdrop" data-action="backdrop-close">
+        <div class="sheet">
+          <div class="sheet-handle"></div>
+          <div class="sheet-header">
+            <h2 class="sheet-title row-inline text-debt">${svgIcon(isUndo ? "undo" : "trash")} ${esc(t(isUndo ? "wa_confirm_undo_title" : "wa_confirm_void_title"))}</h2>
+            <button class="icon-btn" data-action="close-sheet" aria-label="${esc(t("btn_cancel"))}">${svgIcon("x", "icon-sm")}</button>
+          </div>
+          <p class="text-preline">${esc(
+            t(isUndo ? "wa_confirm_undo_desc" : "wa_confirm_void_desc", {
+              amount: s.amountEtb,
               currency: t("currency_etb"),
             })
           )}</p>
-          <div style="display:grid;gap:8px;margin-top:14px">
-            <button class="btn btn-primary btn-block" data-action="confirm-overpay-submit" ${state.busy ? "disabled" : ""}>
-              ${esc(t("btn_confirm_overpay_yes"))}
+          <div class="sheet-actions">
+            <button class="btn btn-danger btn-block" data-action="${isUndo ? "confirm-undo-yes" : "confirm-void-yes"}" data-eid="${s.entryId}" data-cid="${s.customerId}" ${state.busy ? "disabled" : ""}>
+              ${esc(t(isUndo ? "btn_undo_entry" : "btn_void_disputed_entry"))}
             </button>
-            <button class="btn btn-outline btn-block" data-action="close-sheet">${esc(t("btn_cancel"))}</button>
+            <button class="btn btn-secondary btn-block" data-action="close-sheet">${esc(t("btn_cancel"))}</button>
           </div>
         </div>
       </div>
@@ -1430,6 +1484,11 @@ async function submitEntry({ confirmOverpayment = false } = {}) {
       entry_type: s.entryType,
       amount: calc.plainAmount,
       note: s.noteRaw || null,
+      is_opening_balance: Boolean(s.isOpeningBalance) && s.entryType === "credit",
+      entry_date:
+        s.isOpeningBalance && s.entryType === "credit" && s.entryDate
+          ? s.entryDate
+          : null,
       confirm_overpayment: confirmOverpayment,
       idempotency_key: s.nonce,
     }),
@@ -1460,17 +1519,18 @@ async function submitEntry({ confirmOverpayment = false } = {}) {
 
   haptic("medium");
   const savedCustomer = res.data.customer;
+  const savedEntry = res.data.entry;
+  const shareText = !savedCustomer.is_linked ? res.data.share_text : "";
   state.sheet = null;
   await refreshBootstrap();
   await openCustomerDetailPage(savedCustomer.id);
-  if (!savedCustomer.is_linked && res.data.share_text) {
-    state.sheet = {
-      kind: "copy_modal",
-      title: "✅",
-      copyText: res.data.share_text,
-    };
-    renderApp();
-  }
+  state.sheet = {
+    kind: "receipt",
+    customer: savedCustomer,
+    entry: savedEntry,
+    shareText,
+  };
+  renderApp();
 }
 
 let historySearchDebounce = null;
@@ -1511,6 +1571,8 @@ document.addEventListener("input", (ev) => {
     state.sheet.errorMsg = "";
   } else if (target.id === "entry-note-input" && state.sheet) {
     state.sheet.noteRaw = target.value;
+  } else if (target.id === "entry-date-input" && state.sheet) {
+    state.sheet.entryDate = target.value;
   }
 });
 
@@ -1736,12 +1798,12 @@ document.addEventListener("click", async (ev) => {
     return;
   }
   if (action === "fill-opening-balance" && state.sheet) {
+    const nextOb = !state.sheet.isOpeningBalance;
+    state.sheet.isOpeningBalance = nextOb;
     const obText = t("note_opening_balance");
-    state.sheet.noteRaw = obText;
-    const noteInp = document.getElementById("entry-note-input");
-    if (noteInp) noteInp.value = obText;
-    const amtInp = document.getElementById("entry-amount-input");
-    if (amtInp && !amtInp.value.trim()) amtInp.focus();
+    if (nextOb && !state.sheet.noteRaw) state.sheet.noteRaw = obText;
+    else if (!nextOb && state.sheet.noteRaw === obText) state.sheet.noteRaw = "";
+    renderApp();
     return;
   }
   if (action === "fill-full-pay" && state.sheet) {
@@ -1753,22 +1815,56 @@ document.addEventListener("click", async (ev) => {
     await submitEntry({ confirmOverpayment: true });
     return;
   }
-  if (action === "undo-entry") {
+  if (action === "undo-entry" && state.customerDetail) {
+    const eid = Number(btn.dataset.eid);
+    const it = (state.customerDetail.data.items || []).find((x) => x.entry_id === eid);
+    state.sheet = {
+      kind: "confirm_undo",
+      entryId: eid,
+      customerId: Number(btn.dataset.cid),
+      amountEtb: it ? it.amount_etb : "",
+    };
+    renderApp();
+    return;
+  }
+  if (action === "confirm-undo-yes") {
+    state.busy = true;
+    renderApp();
     const res = await apiFetch(`/api/entries/${btn.dataset.eid}/undo`, { method: "POST" });
+    state.busy = false;
+    state.sheet = null;
     if (!res.ok) {
       showToast(res.data.message);
+      renderApp();
       return;
     }
     await refreshBootstrap();
     await openCustomerDetailPage(Number(btn.dataset.cid), state.customerDetail ? state.customerDetail.filter : "all");
     return;
   }
-  if (action === "void-dispute") {
+  if (action === "void-dispute" && state.customerDetail) {
+    const eid = Number(btn.dataset.eid);
+    const it = (state.customerDetail.data.items || []).find((x) => x.entry_id === eid);
+    state.sheet = {
+      kind: "confirm_void_dispute",
+      entryId: eid,
+      customerId: Number(btn.dataset.cid),
+      amountEtb: it ? it.amount_etb : "",
+    };
+    renderApp();
+    return;
+  }
+  if (action === "confirm-void-yes") {
+    state.busy = true;
+    renderApp();
     const res = await apiFetch(`/api/entries/${btn.dataset.eid}/void-dispute`, {
       method: "POST",
     });
+    state.busy = false;
+    state.sheet = null;
     if (!res.ok) {
       showToast(res.data.message);
+      renderApp();
       return;
     }
     await refreshBootstrap();

@@ -264,5 +264,13 @@
   "helper_left_done": "You have left \"{shop_name}\". Send /start anytime to open your own shop.",
   "owner_notified_helper_left": "ℹ️ Helper \"{name}\" has left \"{shop_name}\".",
   "badge_helper_role": "👤 Helper",
-  "recorded_by_helper_tag": "👤 by {name}"
+  "recorded_by_helper_tag": "👤 by {name}",
+  "wa_opening_date_label": "Original notebook date (optional — defaults to today)",
+  "wa_opening_hint": "Opening balances are tracked separately and will not inflate today's new credit.",
+  "wa_receipt_saved_title": "Transaction Recorded",
+  "wa_confirm_undo_title": "Undo Transaction",
+  "wa_confirm_undo_desc": "Reverse this {amount} {currency} entry? The customer's balance will be recalculated automatically.",
+  "wa_confirm_void_title": "Void Disputed Entry",
+  "wa_confirm_void_desc": "Permanently void this disputed {amount} {currency} entry? This action is audited and cannot be undone.",
+  "wa_btn_done": "Done"
 }

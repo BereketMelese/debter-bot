@@ -264,5 +264,13 @@
   "helper_left_done": "ከ«{shop_name}» ረዳትነት ወጥተዋል። የራስዎን ሱቅ ለመክፈት /start ይበሉ።",
   "owner_notified_helper_left": "ℹ️ ረዳት «{name}» ከ«{shop_name}» ረዳትነት ወጥቷል።",
   "badge_helper_role": "👤 ረዳት",
-  "recorded_by_helper_tag": "👤 በ{name}"
+  "recorded_by_helper_tag": "👤 በ{name}",
+  "wa_opening_date_label": "የቀድሞ ደብተር ቀን (ከፈለጉ — ባዶ ከተዉት ዛሬ ይሆናል)",
+  "wa_opening_hint": "ይህ ቀሪ ሂሳብ በዛሬ አዲስ ዱቤ ሪፖርት ላይ አይጨመርም።",
+  "wa_receipt_saved_title": "መዝገቡ ተቀምጧል",
+  "wa_confirm_undo_title": "መዝገብ መሰረዝ (Undo)",
+  "wa_confirm_undo_desc": "ይህን የ{amount} {currency} መዝገብ መሰረዝ ይፈልጋሉ? የደንበኛው ቀሪ ሂሳብ በራስ-ሰር ይስተካከላል።",
+  "wa_confirm_void_title": "አከራካሪ መዝገብ ማጽዳት",
+  "wa_confirm_void_desc": "ይህን በደንበኛው «ስህተት» የተባለ {amount} {currency} መዝገብ ማጽዳት ይፈልጋሉ? ይህ እርምጃ መመለስ አይችልም።",
+  "wa_btn_done": "ጨርስ"
 }

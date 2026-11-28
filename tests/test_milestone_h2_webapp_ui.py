@@ -28,6 +28,7 @@ async def test_static_assets_light_mode_and_bundle_size_under_budget(
             ("/static/styles.css", "color-scheme: light"),
             ("/static/app.js", "renderCustomerDetailPage"),
             ("/static/calc.js", "evaluateEtbSum"),
+            ("/static/icons.js", "svgIcon"),
         ):
             res = await client.get(path)
             assert res.status == 200, f"Failed GET {path}"
@@ -41,7 +42,7 @@ async def test_static_assets_light_mode_and_bundle_size_under_budget(
                 assert "--tg-theme-bg-color" not in text
 
     assert gzipped_bytes < 25 * 1024, f"Gzipped bundle too large: {gzipped_bytes} bytes"
-    assert total_bytes < 90 * 1024, f"Raw bundle too large: {total_bytes} bytes"
+    assert total_bytes < 120 * 1024, f"Raw bundle too large: {total_bytes} bytes"
 
 
 def test_counter_sum_calculator_santim_precision_and_edge_cases() -> None:
