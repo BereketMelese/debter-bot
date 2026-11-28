@@ -49,13 +49,24 @@ function esc(val) {
     .replace(/'/g, "&#39;");
 }
 
+const UI_EMOJI_RE = /[\p{Extended_Pictographic}\uFE0F\u200D\u20E3]/gu;
+
+function stripUiEmojis(text) {
+  return String(text)
+    .replace(UI_EMOJI_RE, "")
+    .replace(/\(\s*\)/g, "")
+    .split("\n")
+    .map((line) => line.replace(/[ \t]{2,}/g, " ").trim())
+    .join("\n");
+}
+
 function t(key, vars = {}) {
   const dict = (state.locales && state.locales[state.lang]) || {};
   let tpl = dict[key] || key;
   for (const [k, v] of Object.entries(vars)) {
     tpl = tpl.replaceAll(`{${k}}`, String(v ?? ""));
   }
-  return tpl;
+  return stripUiEmojis(tpl);
 }
 
 function haptic(type = "light") {
@@ -162,13 +173,13 @@ function renderBalanceBadge(balanceType, balanceEtb) {
 
 function renderStatusBadge(confStatus) {
   if (confStatus === "confirmed") {
-    return `<span class="badge paid">✅ ${esc(t("wa_status_confirmed"))}</span>`;
+    return `<span class="badge paid">${svgIcon("check", "icon-xs")} ${esc(t("wa_status_confirmed"))}</span>`;
   }
   if (confStatus === "disputed") {
-    return `<span class="badge warn">${esc(t("wa_status_disputed"))}</span>`;
+    return `<span class="badge warn">${svgIcon("alertTriangle", "icon-xs")} ${esc(t("wa_status_disputed"))}</span>`;
   }
   if (confStatus === "pending") {
-    return `<span class="badge neutral">⏳ ${esc(t("wa_status_pending"))}</span>`;
+    return `<span class="badge neutral">${svgIcon("clock", "icon-xs")} ${esc(t("wa_status_pending"))}</span>`;
   }
   return `<span class="badge neutral">${esc(t("wa_status_unlinked"))}</span>`;
 }
@@ -198,7 +209,7 @@ function renderOfflineBanner() {
   }
   const msg = state.locales
     ? t("wa_offline_banner")
-    : "📡 ኢንተርኔት ተቋርጧል — ወደ ቻት ይመለሱ / Offline — use chat";
+    : "ኢንተርኔት ተቋርጧል — ወደ ቻት ይመለሱ / Offline — use chat";
   const btnLabel = state.locales ? t("wa_btn_back_to_chat") : "Chat";
   root.innerHTML = `
     <div class="offline-banner">
@@ -290,7 +301,7 @@ function renderNonTelegramNotice() {
   app.innerHTML = `
     <div class="container" style="padding-top:36px">
       <div class="empty-box">
-        <div style="font-size:34px;margin-bottom:8px">📒</div>
+        <div class="empty-state-icon">${svgIcon("bookOpen", "icon-lg")}</div>
         <strong style="color:#0f172a;font-size:16px">ደብተር Bot — Telegram Mini App</strong>
         <p style="font-size:14px;margin-top:8px">
           ይህን መተግበሪያ ለመጠቀም በቴሌግራም ውስጥ ከደብተር ቦት ይክፈቱት።<br/>
@@ -314,8 +325,8 @@ function filteredCustomers() {
 function renderOnboardingView() {
   const langBtn =
     state.lang === "am"
-      ? `<button class="pill-btn" data-action="ob-lang" data-lang="en">🇬🇧 English</button>`
-      : `<button class="pill-btn" data-action="ob-lang" data-lang="am">🇪🇹 አማርኛ</button>`;
+      ? `<button class="pill-btn" data-action="ob-lang" data-lang="en">${svgIcon("globe", "icon-sm")} English</button>`
+      : `<button class="pill-btn" data-action="ob-lang" data-lang="am">${svgIcon("globe", "icon-sm")} አማርኛ</button>`;
   const backTabsBtn =
     state.linkedTabs.length > 0
       ? `<button class="pill-btn" data-action="switch-mode" data-mode="customer">${esc(t("wa_switch_to_my_tabs"))}</button>`
@@ -323,7 +334,7 @@ function renderOnboardingView() {
 
   return `
     <div class="topbar">
-      <h1 class="topbar-title">📒 ደብተር Bot</h1>
+      <h1 class="topbar-title">${svgIcon("bookOpen")} ደብተር Bot</h1>
       <div style="display:flex;gap:6px">${backTabsBtn}${langBtn}</div>
     </div>
     <div class="container">
