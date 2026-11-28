@@ -419,6 +419,7 @@ async def cb_save_credit_without_note(
             recorded_by_telegram_id=(
                 callback.from_user.id if callback.from_user is not None else None
             ),
+            is_opening_balance=is_opening_bal,
         )
     except LedgerDomainError as exc:
         await state.clear()

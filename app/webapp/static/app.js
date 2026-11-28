@@ -1,4 +1,5 @@
 import { evaluateEtbSum } from "./calc.js";
+import { avatarInitial, svgIcon } from "./icons.js";
 
 const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
 if (tg) {
@@ -6,7 +7,7 @@ if (tg) {
   tg.expand();
   try {
     if (tg.setHeaderColor) tg.setHeaderColor("#ffffff");
-    if (tg.setBackgroundColor) tg.setBackgroundColor("#f4f6f9");
+    if (tg.setBackgroundColor) tg.setBackgroundColor("#f5f7f9");
   } catch (_) {}
 }
 
@@ -166,6 +167,22 @@ function renderStatusBadge(confStatus) {
     return `<span class="badge neutral">⏳ ${esc(t("wa_status_pending"))}</span>`;
   }
   return `<span class="badge neutral">${esc(t("wa_status_unlinked"))}</span>`;
+}
+
+function renderAvatar(name, isLinked = false, small = false) {
+  const cls = small ? "avatar avatar-sm" : "avatar";
+  const dot = isLinked ? '<span class="avatar-dot"></span>' : "";
+  return `<span class="${cls}">${esc(avatarInitial(name))}${dot}</span>`;
+}
+
+function renderTxIcon(entryType, isOpeningBalance = false) {
+  if (isOpeningBalance) {
+    return `<span class="tx-icon tx-icon-opening">${svgIcon("bookOpen", "icon-sm")}</span>`;
+  }
+  if (entryType === "credit") {
+    return `<span class="tx-icon tx-icon-debt">${svgIcon("plus", "icon-sm")}</span>`;
+  }
+  return `<span class="tx-icon tx-icon-paid">${svgIcon("check", "icon-sm")}</span>`;
 }
 
 function renderItemTakenCell(note, entryType, recordedByName = null) {
@@ -339,7 +356,7 @@ function renderOnboardingView() {
 }
 
 /* =========================================================================
- * FULL-PAGE CUSTOMER PROFILE & ITEMIZED HISTORY TABLE
+ * SCREEN 3: CUSTOMER DETAILS & COMPLETE ITEMIZED LEDGER (NO H-SCROLL)
  * ========================================================================= */
 function renderCustomerDetailPage() {
   const cd = state.customerDetail;
@@ -350,9 +367,9 @@ function renderCustomerDetailPage() {
   const isOwner = state.shopRole === "owner";
   const ownerEditBtns = isOwner
     ? `
-      <div style="display:flex;gap:6px">
-        <button class="pill-btn" data-action="edit-cust" data-cid="${c.id}">✏️</button>
-        <button class="pill-btn" style="color:var(--danger)" data-action="ask-delete-cust" data-cid="${c.id}">🗑</button>
+      <div class="topbar-actions">
+        <button class="icon-btn" data-action="edit-cust" data-cid="${c.id}" aria-label="${esc(t("btn_cust_edit"))}">${svgIcon("edit")}</button>
+        <button class="icon-btn icon-btn-danger" data-action="ask-delete-cust" data-cid="${c.id}" aria-label="${esc(t("btn_cust_delete"))}">${svgIcon("trash")}</button>
       </div>
     `
     : "";
@@ -361,11 +378,12 @@ function renderCustomerDetailPage() {
   return `
     <div class="topbar">
       <div class="topbar-left">
-        <button class="pill-btn" data-action="close-customer-detail">${esc(t("btn_cancel"))}</button>
-        <div>
-          <h1 class="topbar-title">${c.is_linked ? "🟢" : "⚪"} ${esc(c.display_name)}</h1>
+        <button class="icon-btn" data-action="close-customer-detail" aria-label="${esc(t("btn_cancel"))}">${svgIcon("chevronLeft")}</button>
+        ${renderAvatar(c.display_name, c.is_linked, true)}
+        <div class="topbar-title-wrap">
+          <h1 class="topbar-title">${esc(c.display_name)}</h1>
           <div class="topbar-sub">
-            📞 ${c.phone ? `<a href="tel:${esc(c.phone)}" style="color:inherit">${esc(c.phone)}</a>` : esc(t("phone_none"))}
+            ${c.phone ? `<a href="tel:${esc(c.phone)}">${esc(c.phone)}</a>` : esc(t("phone_none"))}
           </div>
         </div>
       </div>
@@ -373,8 +391,7 @@ function renderCustomerDetailPage() {
     </div>
 
     <div class="container">
-      <!-- 3-Box Lifetime Financial Summary -->
-      <div class="kpi-grid-3">
+      <div class="stat-strip">
         <div class="kpi-card">
           <div class="kpi-label">${esc(t("wa_cust_total_taken"))}</div>
           <div class="kpi-val owed">${esc(lp.total_credit_etb)}</div>
@@ -402,106 +419,114 @@ function renderCustomerDetailPage() {
         </div>
       </div>
 
-      <!-- Primary Actions -->
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px">
-        <button class="btn btn-owed" data-action="open-entry" data-type="credit" data-cid="${c.id}">
-          ${esc(t("btn_cust_credit"))}
+      <div class="quick-actions-grid">
+        <button class="btn btn-lg btn-debt" data-action="open-entry" data-type="credit" data-cid="${c.id}">
+          ${svgIcon("plus")} <span>${esc(t("btn_cust_credit"))}</span>
         </button>
-        <button class="btn btn-paid" data-action="open-entry" data-type="payment" data-cid="${c.id}">
-          ${esc(t("btn_cust_payment"))}
+        <button class="btn btn-lg btn-paid" data-action="open-entry" data-type="payment" data-cid="${c.id}">
+          ${svgIcon("check")} <span>${esc(t("btn_cust_payment"))}</span>
         </button>
-      </div>
-      <div style="display:grid;grid-template-columns:${c.balance_santim > 0 && canShowQrBtn ? "1fr 1fr" : "1fr"};gap:8px;margin-bottom:14px">
-        ${
-          c.balance_santim > 0
-            ? `<button class="btn btn-sm btn-outline" data-action="remind-cust" data-cid="${c.id}">${esc(t("btn_cust_remind"))}</button>`
-            : ""
-        }
-        ${
-          canShowQrBtn
-            ? `<button class="btn btn-sm btn-outline" data-action="invite-qr" data-cid="${c.id}">
-                 ${esc(c.is_linked ? t("btn_cust_linked_manage") : t("btn_cust_link_qr"))}
-               </button>`
-            : ""
-        }
       </div>
 
-      <!-- Filter Pills: All | Items Taken (Credit) | Payments Made -->
+      ${
+        c.balance_santim > 0 || canShowQrBtn
+          ? `
+        <div class="row-inline stack-sm" style="grid-template-columns:${c.balance_santim > 0 && canShowQrBtn ? "1fr 1fr" : "1fr"};margin-bottom:16px">
+          ${
+            c.balance_santim > 0
+              ? `<button class="btn btn-sm btn-secondary" data-action="remind-cust" data-cid="${c.id}">${svgIcon("bell", "icon-sm")} ${esc(t("btn_cust_remind"))}</button>`
+              : ""
+          }
+          ${
+            canShowQrBtn
+              ? `<button class="btn btn-sm btn-secondary" data-action="invite-qr" data-cid="${c.id}">${svgIcon("qr", "icon-sm")} ${esc(c.is_linked ? t("btn_cust_linked_manage") : t("btn_cust_link_qr"))}</button>`
+              : ""
+          }
+        </div>
+      `
+          : ""
+      }
+
       <div class="filter-pills">
-        <button class="pill-btn ${cd.filter === "all" ? "active" : ""}" data-action="cust-filter" data-filter="all">
+        <button class="chip ${cd.filter === "all" ? "active" : ""}" data-action="cust-filter" data-filter="all">
           ${esc(t("wa_filter_all"))} (${lp.credit_entries_count + lp.payment_entries_count})
         </button>
-        <button class="pill-btn ${cd.filter === "credit" ? "active" : ""}" data-action="cust-filter" data-filter="credit">
-          🛒 ${esc(t("wa_filter_items_taken"))} (${lp.credit_entries_count})
+        <button class="chip ${cd.filter === "credit" ? "active" : ""}" data-action="cust-filter" data-filter="credit">
+          ${esc(t("wa_filter_items_taken"))} (${lp.credit_entries_count})
         </button>
-        <button class="pill-btn ${cd.filter === "payment" ? "active" : ""}" data-action="cust-filter" data-filter="payment">
-          💵 ${esc(t("wa_filter_payments_made"))} (${lp.payment_entries_count})
+        <button class="chip ${cd.filter === "payment" ? "active" : ""}" data-action="cust-filter" data-filter="payment">
+          ${esc(t("wa_filter_payments_made"))} (${lp.payment_entries_count})
         </button>
       </div>
 
-      <!-- Structured Itemized Ledger Table (Each Record as a Row) -->
-      <div class="panel">
-        <div class="panel-header">
-          <h2 class="panel-title">${esc(t("wa_cust_records_title", { count: lp.total_entries }))}</h2>
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">${esc(t("wa_cust_records_title", { count: lp.total_entries }))}</h2>
         </div>
         ${
           items.length === 0
-            ? `<div class="empty-box" style="border:none">${esc(t("customer_ledger_empty"))}</div>`
+            ? `<div class="empty-state">${esc(t("customer_ledger_empty"))}</div>`
             : `
-            <div class="table-wrap">
-              <table class="ledger-table">
-                <thead>
-                  <tr>
-                    <th>${esc(t("wa_col_date"))}</th>
-                    <th>${esc(t("wa_col_item"))}</th>
-                    <th class="num-col">${esc(t("wa_col_amount"))}</th>
-                    <th class="num-col">${esc(t("wa_col_balance"))}</th>
-                    <th>${esc(t("wa_col_status"))}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  ${items
-                    .map((it) => {
-                      const isCredit = it.entry_type === "credit";
-                      const amtClass = isCredit ? "color:var(--owed)" : "color:var(--paid)";
-                      const amtPrefix = isCredit ? "+" : "−";
-                      const runPrefix =
-                        it.running_balance_type === "owed"
-                          ? t("label_owed")
-                          : it.running_balance_type === "credit"
-                          ? t("label_credit_surplus")
-                          : "";
-                      return `
-                        <tr>
-                          <td class="date-cell">
-                            ${esc(it.date_label)}
-                            <span class="time-sub">${esc(it.time_label || "")}</span>
-                          </td>
-                          <td>${renderItemTakenCell(it.note, it.entry_type, it.recorded_by_name)}</td>
-                          <td class="num-col" style="${amtClass}">${amtPrefix}${esc(it.amount_etb)}</td>
-                          <td class="num-col">
-                            <span style="font-size:11px;color:var(--muted);font-weight:600">${esc(runPrefix)}</span>
-                            ${esc(it.running_balance_etb)}
-                          </td>
-                          <td style="white-space:nowrap">
-                            ${renderStatusBadge(it.confirmation_status)}
-                            ${
-                              it.can_undo
-                                ? `<button class="btn btn-sm btn-outline" style="margin-left:4px" data-action="undo-entry" data-eid="${it.entry_id}" data-cid="${c.id}">↩️</button>`
-                                : ""
-                            }
-                            ${
-                              it.can_void_dispute
-                                ? `<button class="btn btn-sm btn-danger" style="margin-left:4px" data-action="void-dispute" data-eid="${it.entry_id}" data-cid="${c.id}">🗑</button>`
-                                : ""
-                            }
-                          </td>
-                        </tr>
-                      `;
-                    })
-                    .join("")}
-                </tbody>
-              </table>
+            <div class="row-list">
+              ${items
+                .map((it) => {
+                  const isCredit = it.entry_type === "credit";
+                  const isOb = Boolean(it.is_opening_balance);
+                  const amtCls = isCredit ? "text-debt" : "text-paid";
+                  const amtPrefix = isCredit ? "+" : "−";
+                  const runPrefix =
+                    it.running_balance_type === "owed"
+                      ? t("label_owed")
+                      : it.running_balance_type === "credit"
+                      ? t("label_credit_surplus")
+                      : t("wa_settled_zero");
+                  const desc = it.note
+                    ? esc(it.note)
+                    : esc(
+                        isOb
+                          ? t("note_opening_balance")
+                          : isCredit
+                          ? t("wa_default_credit_item")
+                          : t("wa_default_payment_item")
+                      );
+                  const obBadge = isOb
+                    ? `<span class="badge opening">${esc(t("note_opening_balance"))}</span>`
+                    : "";
+                  const byTag = it.recorded_by_name
+                    ? `<span>${esc(t("recorded_by_helper_tag", { name: it.recorded_by_name }))}</span>`
+                    : "";
+                  return `
+                    <div class="tx-row">
+                      ${renderTxIcon(it.entry_type, isOb)}
+                      <div class="row-main">
+                        <div class="row-title">${desc}</div>
+                        <div class="row-subtitle">
+                          <span>${esc(it.date_label)} · ${esc(it.time_label || "")}</span>
+                          ${obBadge}
+                          ${byTag}
+                        </div>
+                      </div>
+                      <div class="row-end">
+                        <div class="row-amount ${amtCls}">${amtPrefix}${esc(it.amount_etb)} ${cur}</div>
+                        <div class="row-balance-sub">${esc(runPrefix)} ${esc(it.running_balance_etb)}</div>
+                        <div class="row-inline">
+                          ${renderStatusBadge(it.confirmation_status)}
+                          ${
+                            it.can_undo
+                              ? `<button class="btn btn-sm btn-secondary" data-action="undo-entry" data-eid="${it.entry_id}" data-cid="${c.id}" aria-label="${esc(t("btn_undo_entry"))}">${svgIcon("undo", "icon-sm")}</button>`
+                              : ""
+                          }
+                          ${
+                            it.can_void_dispute
+                              ? `<button class="btn btn-sm btn-danger" data-action="void-dispute" data-eid="${it.entry_id}" data-cid="${c.id}" aria-label="${esc(t("btn_void_disputed_entry"))}">${svgIcon("trash", "icon-sm")}</button>`
+                              : ""
+                          }
+                        </div>
+                      </div>
+                    </div>
+                  `;
+                })
+                .join("")}
             </div>
           `
         }
@@ -511,7 +536,7 @@ function renderCustomerDetailPage() {
 }
 
 /* =========================================================================
- * TAB 1: DASHBOARD PAGE (Rich KPIs + Top Debtors Table + Recent Activity Table)
+ * SCREEN 1: SHOP DASHBOARD (CALM BALANCE + 2 ACTIONS + LATEST 5 TX)
  * ========================================================================= */
 function renderOwnerDashboardTab() {
   const s = state.summary || {
@@ -524,11 +549,7 @@ function renderOwnerDashboardTab() {
   };
   const ins = state.insights || {
     total_customers: state.customers.length,
-    linked_customers_count: 0,
     disputed_entries_count: 0,
-    overdue_7d_count: 0,
-    overdue_7d_etb: "0",
-    top_debtors: [],
     recent_entries: [],
   };
   const cur = esc(t("currency_etb"));
@@ -536,8 +557,8 @@ function renderOwnerDashboardTab() {
   const disputeAlert =
     ins.disputed_entries_count > 0
       ? `
-      <div class="alert-strip" data-action="jump-disputed">
-        <span>⚠️ ${esc(t("wa_kpi_disputes"))}: ${ins.disputed_entries_count}</span>
+      <div class="alert-banner" data-action="jump-disputed">
+        <span class="row-inline">${svgIcon("alertTriangle", "icon-sm")} ${esc(t("wa_kpi_disputes"))}: ${ins.disputed_entries_count}</span>
         <span>${esc(t("wa_view_all"))}</span>
       </div>
     `
@@ -545,149 +566,108 @@ function renderOwnerDashboardTab() {
 
   const onboardingTipBanner =
     ins.total_customers === 0
-      ? `<div class="kpi-card" style="margin-bottom:12px;border-left:4px solid var(--primary);font-size:13px;line-height:1.45">
-           ${esc(t("wa_onboarding_tip"))}
-         </div>`
+      ? `<div class="alert-banner alert-info">${esc(t("wa_onboarding_tip"))}</div>`
       : "";
+
+  const latestFive = (ins.recent_entries || []).slice(0, 5);
 
   return `
     ${disputeAlert}
     ${onboardingTipBanner}
 
-    <!-- Hero Total Receivable Banner -->
-    <div class="hero-card">
-      <div>
-        <div class="hero-label">${esc(t("wa_kpi_total_owed"))}</div>
-        <div class="hero-val">${esc(s.total_outstanding_etb)} ${cur}</div>
-        <div class="hero-sub">${esc(t("wa_kpi_debtors_sub", { count: s.debtors_count }))}</div>
+    <div class="balance-card">
+      <div class="row-between">
+        <div>
+          <div class="balance-card-label">${esc(t("wa_kpi_total_owed"))}</div>
+          <div class="balance-card-amount">${esc(s.total_outstanding_etb)} ${cur}</div>
+          <div class="balance-card-sub">${esc(t("wa_kpi_debtors_sub", { count: s.debtors_count }))}</div>
+        </div>
+        <button class="chip" data-action="open-add-customer">${svgIcon("userPlus", "icon-sm")} ${esc(t("btn_add_customer"))}</button>
       </div>
-      <button class="pill-btn" data-action="open-add-customer">${esc(t("btn_add_customer"))}</button>
-    </div>
-
-    <!-- 4 Insight KPI Cards -->
-    <div class="kpi-grid">
-      <div class="kpi-card clickable" data-action="jump-history" data-filter="credit">
-        <div class="kpi-label">${esc(t("wa_kpi_today_credit"))}</div>
-        <div class="kpi-val owed">+${esc(s.credit_today_etb)} ${cur}</div>
-        <div class="kpi-sub">${esc(t("wa_kpi_tx_count", { count: s.credit_count }))}</div>
-      </div>
-      <div class="kpi-card clickable" data-action="jump-history" data-filter="payment">
-        <div class="kpi-label">${esc(t("wa_kpi_today_paid"))}</div>
-        <div class="kpi-val paid">−${esc(s.payments_today_etb)} ${cur}</div>
-        <div class="kpi-sub">${esc(t("wa_kpi_tx_count", { count: s.payment_count }))}</div>
-      </div>
-      <div class="kpi-card clickable" data-action="nav-tab" data-tab="customers">
-        <div class="kpi-label">${esc(t("wa_kpi_customers_total"))}</div>
-        <div class="kpi-val">${ins.total_customers}</div>
-        <div class="kpi-sub">🟢 ${esc(t("wa_kpi_linked_sub", { linked: ins.linked_customers_count }))}</div>
-      </div>
-      <div class="kpi-card clickable" data-action="jump-overdue">
-        <div class="kpi-label">${esc(t("wa_kpi_overdue_7d"))}</div>
-        <div class="kpi-val ${ins.overdue_7d_count > 0 ? "warn" : ""}">${esc(ins.overdue_7d_etb)} ${cur}</div>
-        <div class="kpi-sub">${esc(t("wa_kpi_debtors_sub", { count: ins.overdue_7d_count }))}</div>
+      <div class="balance-card-metrics">
+        <div class="clickable" data-action="jump-history" data-filter="credit">
+          <div class="balance-metric-label">${esc(t("wa_kpi_today_credit"))}</div>
+          <div class="balance-metric-val">+${esc(s.credit_today_etb)} ${cur}</div>
+        </div>
+        <div class="clickable" data-action="jump-history" data-filter="payment">
+          <div class="balance-metric-label">${esc(t("wa_kpi_today_paid"))}</div>
+          <div class="balance-metric-val">−${esc(s.payments_today_etb)} ${cur}</div>
+        </div>
       </div>
     </div>
 
-    <!-- Top Debtors Table -->
-    <div class="panel">
-      <div class="panel-header">
-        <h2 class="panel-title">📋 ${esc(t("wa_top_debtors_title"))}</h2>
-        <button class="link-btn" data-action="nav-tab" data-tab="owes">${esc(t("wa_view_all"))}</button>
+    <div class="quick-actions-grid">
+      <button class="btn btn-lg btn-debt" data-action="open-quick-picker" data-type="credit">
+        ${svgIcon("plus")} <span>${esc(t("btn_record_credit"))}</span>
+      </button>
+      <button class="btn btn-lg btn-paid" data-action="open-quick-picker" data-type="payment">
+        ${svgIcon("check")} <span>${esc(t("btn_record_payment"))}</span>
+      </button>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">${svgIcon("clock", "icon-sm")} ${esc(t("wa_recent_tx_title"))}</h2>
+        <button class="link-btn" data-action="nav-tab" data-tab="history">${esc(t("wa_view_all"))} ${svgIcon("chevronRight", "icon-sm")}</button>
       </div>
       ${
-        ins.top_debtors.length === 0
-          ? `<div class="empty-box" style="border:none">${esc(t("who_owes_empty"))}</div>`
-          : `
-          <div class="table-wrap">
-            <table class="ledger-table">
-              <thead>
-                <tr>
-                  <th>${esc(t("wa_col_customer"))}</th>
-                  <th class="num-col">${esc(t("label_owed"))}</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                ${ins.top_debtors
-                  .map(
-                    (c) => `
-                  <tr class="clickable-row" data-action="open-ledger" data-cid="${c.id}">
-                    <td>
-                      <div style="font-weight:700">${c.is_linked ? "🟢" : "⚪"} ${esc(c.display_name)}</div>
-                      <span class="time-sub">⏳ ${esc(formatAge(c.days_overdue))}</span>
-                    </td>
-                    <td class="num-col" style="color:var(--owed)">${esc(c.balance_etb)} ${cur}</td>
-                    <td class="num-col">
-                      <button class="btn btn-sm btn-owed" data-action="open-entry" data-type="credit" data-cid="${c.id}">+</button>
-                      <button class="btn btn-sm btn-paid" data-action="open-entry" data-type="payment" data-cid="${c.id}">💵</button>
-                    </td>
-                  </tr>
-                `
-                  )
-                  .join("")}
-              </tbody>
-            </table>
-          </div>
-        `
-      }
-    </div>
-
-    <!-- Recent Shop-Wide Transactions Table -->
-    <div class="panel">
-      <div class="panel-header">
-        <h2 class="panel-title">📜 ${esc(t("wa_recent_tx_title"))}</h2>
-        <button class="link-btn" data-action="nav-tab" data-tab="history">${esc(t("wa_view_all"))}</button>
-      </div>
-      ${
-        ins.recent_entries.length === 0
-          ? `<div class="empty-box" style="border:none">${esc(t("customer_ledger_empty"))}</div>`
-          : renderShopHistoryTableHtml(ins.recent_entries)
+        latestFive.length === 0
+          ? `<div class="empty-state">${esc(t("customer_ledger_empty"))}</div>`
+          : renderShopHistoryListHtml(latestFive)
       }
     </div>
   `;
 }
 
-function renderShopHistoryTableHtml(rows) {
+function renderShopHistoryListHtml(rows) {
+  const cur = esc(t("currency_etb"));
   return `
-    <div class="table-wrap">
-      <table class="ledger-table">
-        <thead>
-          <tr>
-            <th>${esc(t("wa_col_date"))}</th>
-            <th>${esc(t("wa_col_customer"))}</th>
-            <th>${esc(t("wa_col_item"))}</th>
-            <th class="num-col">${esc(t("wa_col_credit"))}</th>
-            <th class="num-col">${esc(t("wa_col_paid"))}</th>
-            <th>${esc(t("wa_col_status"))}</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${rows
-            .map((r) => {
-              const isCr = r.entry_type === "credit";
-              return `
-                <tr class="clickable-row" data-action="open-ledger" data-cid="${r.customer_id}">
-                  <td class="date-cell">
-                    ${esc(r.date_label)}
-                    <span class="time-sub">${esc(r.time_label || "")}</span>
-                  </td>
-                  <td style="font-weight:700;white-space:nowrap">${esc(r.customer_name)}</td>
-                  <td>${renderItemTakenCell(r.note, r.entry_type, r.recorded_by_name)}</td>
-                  <td class="num-col" style="color:var(--owed)">${isCr ? `+${esc(r.amount_etb)}` : "—"}</td>
-                  <td class="num-col" style="color:var(--paid)">${!isCr ? `−${esc(r.amount_etb)}` : "—"}</td>
-                  <td>${renderStatusBadge(r.confirmation_status)}</td>
-                </tr>
-              `;
-            })
-            .join("")}
-        </tbody>
-      </table>
+    <div class="row-list">
+      ${rows
+        .map((r) => {
+          const isCr = r.entry_type === "credit";
+          const isOb = Boolean(r.is_opening_balance);
+          const itemDesc = r.note
+            ? esc(r.note)
+            : esc(
+                isOb
+                  ? t("note_opening_balance")
+                  : isCr
+                  ? t("wa_default_credit_item")
+                  : t("wa_default_payment_item")
+              );
+          const obBadge = isOb
+            ? `<span class="badge opening">${esc(t("note_opening_balance"))}</span>`
+            : "";
+          const byTag = r.recorded_by_name
+            ? `<span>${esc(t("recorded_by_helper_tag", { name: r.recorded_by_name }))}</span>`
+            : "";
+          return `
+            <div class="tx-row clickable" data-action="open-ledger" data-cid="${r.customer_id}">
+              ${renderTxIcon(r.entry_type, isOb)}
+              <div class="row-main">
+                <div class="row-title">${esc(r.customer_name)}</div>
+                <div class="row-subtitle">
+                  <span>${itemDesc}</span>
+                  <span>· ${esc(r.date_label)} ${esc(r.time_label || "")}</span>
+                  ${obBadge}
+                  ${byTag}
+                </div>
+              </div>
+              <div class="row-end">
+                <div class="row-amount ${isCr ? "text-debt" : "text-paid"}">${isCr ? "+" : "−"}${esc(r.amount_etb)} ${cur}</div>
+                ${renderStatusBadge(r.confirmation_status)}
+              </div>
+            </div>
+          `;
+        })
+        .join("")}
     </div>
   `;
 }
 
 /* =========================================================================
- * TAB 2: DEDICATED SHOP HISTORY PAGE & SEARCHABLE TABLE
+ * SCREEN 5: TRANSACTION HISTORY (SEARCHABLE, ZERO HORIZONTAL SCROLL)
  * ========================================================================= */
 function renderOwnerHistoryTab() {
   const hd = state.historyData || {
@@ -700,32 +680,35 @@ function renderOwnerHistoryTab() {
   };
 
   return `
-    <input
-      class="search-box"
-      id="history-search-input"
-      type="search"
-      placeholder="${esc(t("wa_history_search_placeholder"))}"
-      value="${esc(state.historyQuery)}"
-    />
+    <div class="search-wrap" style="margin-bottom:12px">
+      ${svgIcon("search", "icon-sm")}
+      <input
+        class="search-box"
+        id="history-search-input"
+        type="search"
+        placeholder="${esc(t("wa_history_search_placeholder"))}"
+        value="${esc(state.historyQuery)}"
+      />
+    </div>
 
     <div class="filter-pills">
-      <button class="pill-btn ${state.historyFilter === "all" ? "active" : ""}" data-action="hist-filter" data-filter="all">
+      <button class="chip ${state.historyFilter === "all" ? "active" : ""}" data-action="hist-filter" data-filter="all">
         ${esc(t("wa_filter_all"))}
       </button>
-      <button class="pill-btn ${state.historyFilter === "credit" ? "active" : ""}" data-action="hist-filter" data-filter="credit">
-        ➕ ${esc(t("wa_filter_credit"))}
+      <button class="chip ${state.historyFilter === "credit" ? "active" : ""}" data-action="hist-filter" data-filter="credit">
+        ${esc(t("wa_filter_credit"))}
       </button>
-      <button class="pill-btn ${state.historyFilter === "payment" ? "active" : ""}" data-action="hist-filter" data-filter="payment">
-        💵 ${esc(t("wa_filter_payment"))}
+      <button class="chip ${state.historyFilter === "payment" ? "active" : ""}" data-action="hist-filter" data-filter="payment">
+        ${esc(t("wa_filter_payment"))}
       </button>
-      <button class="pill-btn ${state.historyFilter === "disputed" ? "active" : ""}" data-action="hist-filter" data-filter="disputed">
+      <button class="chip ${state.historyFilter === "disputed" ? "active" : ""}" data-action="hist-filter" data-filter="disputed">
         ${esc(t("wa_filter_disputed"))}
       </button>
     </div>
 
-    <div class="panel">
-      <div class="panel-header">
-        <span style="font-size:12px;font-weight:700;color:var(--text-secondary)">
+    <div class="card">
+      <div class="card-header">
+        <span class="text-muted" style="font-size:12px;font-weight:700">
           ${esc(
             t("wa_history_summary", {
               count: hd.total_entries,
@@ -738,18 +721,18 @@ function renderOwnerHistoryTab() {
       </div>
       ${
         hd.items.length === 0
-          ? `<div class="empty-box" style="border:none">${esc(t("customer_ledger_empty"))}</div>`
-          : renderShopHistoryTableHtml(hd.items)
+          ? `<div class="empty-state">${esc(t("customer_ledger_empty"))}</div>`
+          : renderShopHistoryListHtml(hd.items)
       }
       ${
         hd.total_pages > 1
           ? `
         <div class="pagination-bar">
-          <button class="pill-btn" data-action="hist-page" data-page="${hd.page - 1}" ${hd.page <= 0 ? "disabled" : ""}>
+          <button class="chip" data-action="hist-page" data-page="${hd.page - 1}" ${hd.page <= 0 ? "disabled" : ""}>
             ${esc(t("btn_prev_page"))}
           </button>
           <span>${hd.page + 1} / ${hd.total_pages}</span>
-          <button class="pill-btn" data-action="hist-page" data-page="${hd.page + 1}" ${hd.page + 1 >= hd.total_pages ? "disabled" : ""}>
+          <button class="chip" data-action="hist-page" data-page="${hd.page + 1}" ${hd.page + 1 >= hd.total_pages ? "disabled" : ""}>
             ${esc(t("btn_next_page"))}
           </button>
         </div>
@@ -761,7 +744,7 @@ function renderOwnerHistoryTab() {
 }
 
 /* =========================================================================
- * TAB 3: WHO OWES ME TABLE
+ * SCREEN 4: OUTSTANDING DEBTS (WHO OWES ME)
  * ========================================================================= */
 function renderOwnerOwesTab() {
   const d = state.owesData;
@@ -781,44 +764,38 @@ function renderOwnerOwesTab() {
       </button>
     </div>
 
-    <div class="panel">
-      <div class="panel-header">
-        <h2 class="panel-title">${esc(t("wa_kpi_total_owed"))} (${items.length})</h2>
-        <strong style="color:var(--owed);font-size:15px">${esc(totalOwed)} ${cur}</strong>
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">${esc(t("wa_kpi_total_owed"))} (${items.length})</h2>
+        <strong class="text-debt">${esc(totalOwed)} ${cur}</strong>
       </div>
       ${
         items.length === 0
-          ? `<div class="empty-box" style="border:none;white-space:pre-line">${esc(t("who_owes_empty"))}</div>`
+          ? `<div class="empty-state text-preline">${esc(t("who_owes_empty"))}</div>`
           : `
-          <div class="table-wrap">
-            <table class="ledger-table">
-              <thead>
-                <tr>
-                  <th>${esc(t("wa_col_customer"))}</th>
-                  <th class="num-col">${esc(t("label_owed"))}</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                ${items
-                  .map(
-                    (c) => `
-                  <tr class="clickable-row" data-action="open-ledger" data-cid="${c.id}">
-                    <td>
-                      <div style="font-weight:700">${c.is_linked ? "🟢" : "⚪"} ${esc(c.display_name)}</div>
-                      <span class="time-sub">⏳ ${esc(formatAge(c.days_overdue))}</span>
-                    </td>
-                    <td class="num-col" style="color:var(--owed)">${esc(c.balance_etb)} ${cur}</td>
-                    <td class="num-col">
-                      <button class="btn btn-sm btn-outline" data-action="remind-cust" data-cid="${c.id}">🔔</button>
-                      <button class="btn btn-sm btn-paid" data-action="open-entry" data-type="payment" data-cid="${c.id}">${esc(t("btn_cust_payment"))}</button>
-                    </td>
-                  </tr>
-                `
-                  )
-                  .join("")}
-              </tbody>
-            </table>
+          <div class="row-list">
+            ${items
+              .map(
+                (c) => `
+              <div class="list-row clickable" data-action="open-ledger" data-cid="${c.id}">
+                ${renderAvatar(c.display_name, c.is_linked)}
+                <div class="row-main">
+                  <div class="row-title">${esc(c.display_name)}</div>
+                  <div class="row-subtitle">
+                    <span class="${c.days_overdue >= 7 ? "text-warn" : ""}">${esc(formatAge(c.days_overdue))}</span>
+                  </div>
+                </div>
+                <div class="row-end">
+                  <div class="row-amount text-debt">${esc(c.balance_etb)} ${cur}</div>
+                  <div class="row-inline">
+                    <button class="icon-btn" data-action="remind-cust" data-cid="${c.id}" aria-label="${esc(t("btn_cust_remind"))}">${svgIcon("bell", "icon-sm")}</button>
+                    <button class="btn btn-sm btn-paid" data-action="open-entry" data-type="payment" data-cid="${c.id}">${svgIcon("check", "icon-sm")} ${esc(t("btn_cust_payment"))}</button>
+                  </div>
+                </div>
+              </div>
+            `
+              )
+              .join("")}
           </div>
         `
       }
@@ -827,66 +804,60 @@ function renderOwnerOwesTab() {
 }
 
 /* =========================================================================
- * TAB 4: CUSTOMERS DIRECTORY TABLE
+ * SCREEN 2: CUSTOMER LIST DIRECTORY
  * ========================================================================= */
 function renderOwnerCustomersTab() {
   const custs = filteredCustomers();
   return `
-    <div style="display:flex;gap:8px;margin-bottom:10px">
-      <input
-        class="search-box"
-        style="margin-bottom:0;flex:1"
-        id="cust-search-input"
-        type="search"
-        placeholder="${esc(t("wa_search_placeholder"))}"
-        value="${esc(state.searchQuery)}"
-      />
-      <button class="btn btn-primary" data-action="open-add-customer" style="white-space:nowrap">
-        ${esc(t("btn_add_customer"))}
+    <div class="row-inline" style="margin-bottom:12px">
+      <div class="search-wrap">
+        ${svgIcon("search", "icon-sm")}
+        <input
+          class="search-box"
+          id="cust-search-input"
+          type="search"
+          placeholder="${esc(t("wa_search_placeholder"))}"
+          value="${esc(state.searchQuery)}"
+        />
+      </div>
+      <button class="btn btn-primary" data-action="open-add-customer" aria-label="${esc(t("btn_add_customer"))}">
+        ${svgIcon("userPlus", "icon-sm")}
       </button>
     </div>
 
-    <div class="panel">
-      <div class="panel-header">
-        <h2 class="panel-title">👥 ${esc(t("wa_tab_customers"))} (${custs.length})</h2>
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">${svgIcon("users", "icon-sm")} ${esc(t("wa_tab_customers"))} (${custs.length})</h2>
       </div>
       ${
         custs.length === 0
-          ? `<div class="empty-box" style="border:none">${esc(
+          ? `<div class="empty-state">${esc(
               state.customers.length === 0
                 ? t("customers_empty")
                 : t("customers_search_none", { query: state.searchQuery })
             )}</div>`
           : `
-          <div class="table-wrap">
-            <table class="ledger-table">
-              <thead>
-                <tr>
-                  <th>${esc(t("wa_col_customer"))}</th>
-                  <th class="num-col">${esc(t("wa_col_balance"))}</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                ${custs
-                  .map(
-                    (c) => `
-                  <tr class="clickable-row" data-action="open-ledger" data-cid="${c.id}">
-                    <td>
-                      <div style="font-weight:700">${c.is_linked ? "🟢" : "⚪"} ${esc(c.display_name)}</div>
-                      ${c.phone ? `<span class="time-sub">${esc(c.phone)}</span>` : ""}
-                    </td>
-                    <td class="num-col">${renderBalanceBadge(c.balance_type, c.balance_etb)}</td>
-                    <td class="num-col">
-                      <button class="btn btn-sm btn-owed" data-action="open-entry" data-type="credit" data-cid="${c.id}">${esc(t("btn_cust_credit"))}</button>
-                      <button class="btn btn-sm btn-paid" data-action="open-entry" data-type="payment" data-cid="${c.id}">${esc(t("btn_cust_payment"))}</button>
-                    </td>
-                  </tr>
-                `
-                  )
-                  .join("")}
-              </tbody>
-            </table>
+          <div class="row-list">
+            ${custs
+              .map(
+                (c) => `
+              <div class="list-row clickable" data-action="open-ledger" data-cid="${c.id}">
+                ${renderAvatar(c.display_name, c.is_linked)}
+                <div class="row-main">
+                  <div class="row-title">${esc(c.display_name)}</div>
+                  <div class="row-subtitle">
+                    ${c.phone ? `<span>${esc(c.phone)}</span>` : ""}
+                    ${renderBalanceBadge(c.balance_type, c.balance_etb)}
+                  </div>
+                </div>
+                <div class="row-actions">
+                  <button class="icon-btn icon-btn-debt" data-action="open-entry" data-type="credit" data-cid="${c.id}" aria-label="${esc(t("btn_cust_credit"))}">${svgIcon("plus", "icon-sm")}</button>
+                  <button class="icon-btn icon-btn-paid" data-action="open-entry" data-type="payment" data-cid="${c.id}" aria-label="${esc(t("btn_cust_payment"))}">${svgIcon("check", "icon-sm")}</button>
+                </div>
+              </div>
+            `
+              )
+              .join("")}
           </div>
         `
       }
@@ -1001,6 +972,56 @@ function renderSheet() {
   const s = state.sheet;
   if (!s) return "";
   const cur = esc(t("currency_etb"));
+
+  if (s.kind === "quick_picker") {
+    const q = (s.query || "").trim().toLowerCase();
+    const isCredit = s.entryType === "credit";
+    const list = state.customers.filter(
+      (c) =>
+        (!q || c.display_name.toLowerCase().includes(q) || (c.phone && c.phone.includes(q))) &&
+        (isCredit || c.balance_santim > 0 || q.length > 0)
+    );
+    const displayList = list.length > 0 || isCredit || q ? list : state.customers;
+    return `
+      <div class="sheet-backdrop" data-action="backdrop-close">
+        <div class="sheet">
+          <div class="sheet-handle"></div>
+          <div class="sheet-header">
+            <h2 class="sheet-title">${esc(isCredit ? t("btn_record_credit") : t("btn_record_payment"))}</h2>
+            <button class="icon-btn" data-action="close-sheet" aria-label="${esc(t("btn_cancel"))}">${svgIcon("x", "icon-sm")}</button>
+          </div>
+          <div class="search-wrap" style="margin-bottom:12px">
+            ${svgIcon("search", "icon-sm")}
+            <input class="search-box" id="quick-picker-search" type="search" placeholder="${esc(t("wa_search_placeholder"))}" value="${esc(s.query || "")}" />
+          </div>
+          ${
+            displayList.length === 0
+              ? `<div class="empty-state">${esc(t("customers_empty"))}</div>`
+              : `<div class="row-list">
+                  ${displayList
+                    .slice(0, 25)
+                    .map(
+                      (c) => `
+                    <div class="list-row clickable" data-action="open-entry" data-type="${esc(s.entryType)}" data-cid="${c.id}">
+                      ${renderAvatar(c.display_name, c.is_linked, true)}
+                      <div class="row-main">
+                        <div class="row-title">${esc(c.display_name)}</div>
+                        <div class="row-subtitle">${renderBalanceBadge(c.balance_type, c.balance_etb)}</div>
+                      </div>
+                      ${svgIcon("chevronRight", "icon-sm")}
+                    </div>
+                  `
+                    )
+                    .join("")}
+                </div>`
+          }
+          <div class="sheet-actions">
+            <button class="btn btn-secondary btn-block" data-action="open-add-customer">${svgIcon("userPlus", "icon-sm")} ${esc(t("btn_add_customer"))}</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
 
   if (s.kind === "entry") {
     const c = s.customer;
@@ -1357,33 +1378,33 @@ function renderApp() {
 
   const helperBadge =
     state.shopRole === "helper"
-      ? ` <span class="badge neutral" style="vertical-align:middle;margin-left:4px">${esc(t("badge_helper_role"))}</span>`
+      ? ` <span class="badge neutral">${esc(t("badge_helper_role"))}</span>`
       : "";
 
   app.innerHTML = `
     <div class="topbar">
-      <div>
-        <h1 class="topbar-title">🏪 ${esc(state.shop.name)}${helperBadge}</h1>
+      <div class="topbar-title-wrap">
+        <h1 class="topbar-title row-inline">${svgIcon("store", "icon-sm")} <span>${esc(state.shop.name)}</span>${helperBadge}</h1>
         <div class="topbar-sub">${esc(state.summary ? state.summary.date_label : "")}</div>
       </div>
       ${tabsSwitchBtn}
     </div>
     <div class="container">${tabBody}</div>
-    <nav class="bottom-nav">
+    <nav class="bottom-nav" aria-label="Main navigation">
       <button class="${state.activeTab === "home" ? "active" : ""}" data-action="nav-tab" data-tab="home">
-        <span class="nav-icon">🏠</span><span>${esc(t("wa_tab_home"))}</span>
+        <span class="nav-icon">${svgIcon("home")}</span><span>${esc(t("wa_tab_home"))}</span>
       </button>
       <button class="${state.activeTab === "history" ? "active" : ""}" data-action="nav-tab" data-tab="history">
-        <span class="nav-icon">📜</span><span>${esc(t("wa_tab_history"))}</span>
+        <span class="nav-icon">${svgIcon("clock")}</span><span>${esc(t("wa_tab_history"))}</span>
       </button>
       <button class="${state.activeTab === "owes" ? "active" : ""}" data-action="nav-tab" data-tab="owes">
-        <span class="nav-icon">📋</span><span>${esc(t("wa_tab_owes"))}</span>
+        <span class="nav-icon">${svgIcon("wallet")}</span><span>${esc(t("wa_tab_owes"))}</span>
       </button>
       <button class="${state.activeTab === "customers" ? "active" : ""}" data-action="nav-tab" data-tab="customers">
-        <span class="nav-icon">👥</span><span>${esc(t("wa_tab_customers"))}</span>
+        <span class="nav-icon">${svgIcon("users")}</span><span>${esc(t("wa_tab_customers"))}</span>
       </button>
       <button class="${state.activeTab === "settings" ? "active" : ""}" data-action="nav-tab" data-tab="settings">
-        <span class="nav-icon">⚙️</span><span>${esc(t("wa_tab_settings"))}</span>
+        <span class="nav-icon">${svgIcon("settings")}</span><span>${esc(t("wa_tab_settings"))}</span>
       </button>
     </nav>
     ${renderSheet()}
@@ -1476,6 +1497,15 @@ document.addEventListener("input", (ev) => {
         nextInput.setSelectionRange(val.length, val.length);
       }
     }, 220);
+  } else if (target.id === "quick-picker-search" && state.sheet) {
+    state.sheet.query = target.value;
+    const pos = target.selectionStart;
+    renderApp();
+    const nextInput = document.getElementById("quick-picker-search");
+    if (nextInput) {
+      nextInput.focus();
+      nextInput.setSelectionRange(pos, pos);
+    }
   } else if (target.id === "entry-amount-input" && state.sheet) {
     state.sheet.amountRaw = target.value;
     state.sheet.errorMsg = "";
@@ -1639,6 +1669,15 @@ document.addEventListener("click", async (ev) => {
   }
   if (action === "sort-owes") {
     await loadWhoOwes(btn.dataset.sort);
+    return;
+  }
+  if (action === "open-quick-picker") {
+    state.sheet = {
+      kind: "quick_picker",
+      entryType: btn.dataset.type || "credit",
+      query: "",
+    };
+    renderApp();
     return;
   }
   if (action === "open-add-customer") {

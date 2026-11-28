@@ -73,6 +73,7 @@ async def record_ledger_entry(
     note: str | None = None,
     created_at: datetime | None = None,
     recorded_by_telegram_id: int | None = None,
+    is_opening_balance: bool = False,
 ) -> tuple[LedgerEntry, Customer, bool]:
     """Atomically record a credit or payment entry. Returns (entry, customer, created_new)."""
     if entry_type not in ("credit", "payment"):
@@ -114,6 +115,7 @@ async def record_ledger_entry(
         idempotency_key=idempotency_key,
         confirmation_status=conf_status,
         is_voided=False,
+        is_opening_balance=(bool(is_opening_balance) and entry_type == "credit"),
         recorded_by_telegram_id=recorded_by_telegram_id,
         created_at=ts,
     )

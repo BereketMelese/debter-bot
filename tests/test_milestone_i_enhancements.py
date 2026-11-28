@@ -97,6 +97,69 @@ async def test_bot_onboarding_tip_and_1tap_opening_balance_chip(
         assert len(entries) == 1
         assert entries[0].amount_santim == 2450_00
         assert entries[0].note == "የቀድሞ ደብተር ቀሪ"
+        assert entries[0].is_opening_balance is True
+
+
+async def test_opening_balance_excluded_from_today_credit_and_preserves_historical_date(
+    harness: BotHarness,
+) -> None:
+    """Option B: Opening balance does not inflate today's new credit and preserves historical date."""
+    owner_id = 91099
+    async with harness.session_factory() as session:
+        shop, _ = await create_or_rename_shop(
+            session, owner_id, "የሀብታሙ ሱቅ", privacy_version="2026-11-v1"
+        )
+        c = await create_customer(session, shop.id, "ብሩክ ታደሰ", None)
+        cid = c.id
+
+    settings = Settings(bot_token=TEST_TOKEN)
+    webapp = create_webapp(harness.session_factory, settings=settings, bot=harness.bot)
+
+    async with TestClient(TestServer(webapp)) as client:
+        hdrs = _auth_headers(owner_id, lang="en")
+        # 1. Record historical opening balance (1,200 ETB)
+        r_ob = await client.post(
+            "/api/entries",
+            headers=hdrs,
+            json={
+                "customer_id": cid,
+                "entry_type": "credit",
+                "amount": "1200",
+                "note": "Opening balance",
+                "is_opening_balance": True,
+                "entry_date": "2026-10-15",
+                "idempotency_key": "ob-hist-1",
+            },
+        )
+        assert r_ob.status == 201
+
+        # 2. Record normal new credit today (150 ETB)
+        r_cr = await client.post(
+            "/api/entries",
+            headers=hdrs,
+            json={
+                "customer_id": cid,
+                "entry_type": "credit",
+                "amount": "150",
+                "note": "Sugar",
+                "idempotency_key": "cr-today-1",
+            },
+        )
+        assert r_cr.status == 201
+
+        # 3. Bootstrap summary: total_outstanding is 1,350 ETB, but credit_today is ONLY 150 ETB (1)!
+        boot = await (await client.get("/api/bootstrap", headers=hdrs)).json()
+        assert boot["summary"]["total_outstanding_etb"] == "1,350"
+        assert boot["summary"]["credit_today_etb"] == "150"
+        assert boot["summary"]["credit_count"] == 1
+
+        # 4. Customer ledger preserves historical date (Ethiopian Cal for 2026-10-15) and flag
+        led = await (
+            await client.get(f"/api/customers/{cid}/ledger", headers=hdrs)
+        ).json()
+        ob_rows = [it for it in led["items"] if it["is_opening_balance"]]
+        assert len(ob_rows) == 1
+        assert "ጥቅምት 5፣ 2019" in ob_rows[0]["date_label"]
 
 
 async def test_bot_1tap_csv_export_utf8_bom_formula_injection_and_void_exclusion(

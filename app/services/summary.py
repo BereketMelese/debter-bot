@@ -100,14 +100,27 @@ async def compute_daily_summary(
         func.coalesce(
             func.sum(
                 case(
-                    (LedgerEntry.entry_type == "credit", LedgerEntry.amount_santim),
+                    (
+                        (LedgerEntry.entry_type == "credit")
+                        & LedgerEntry.is_opening_balance.is_(False),
+                        LedgerEntry.amount_santim,
+                    ),
                     else_=0,
                 )
             ),
             0,
         ),
         func.coalesce(
-            func.sum(case((LedgerEntry.entry_type == "credit", 1), else_=0)),
+            func.sum(
+                case(
+                    (
+                        (LedgerEntry.entry_type == "credit")
+                        & LedgerEntry.is_opening_balance.is_(False),
+                        1,
+                    ),
+                    else_=0,
+                )
+            ),
             0,
         ),
         func.coalesce(

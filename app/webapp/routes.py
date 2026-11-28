@@ -1,5 +1,5 @@
 import base64
-from datetime import datetime, timezone
+from datetime import date, datetime, time, timezone
 import logging
 import secrets
 from typing import Any
@@ -78,7 +78,7 @@ from app.services.summary import (
     mark_customer_reminded,
     toggle_shop_daily_summary,
 )
-from app.utils.ethiopian_cal import format_date_for_lang, format_time_eat
+from app.utils.ethiopian_cal import EAT_TZ, format_date_for_lang, format_time_eat, to_eat
 from app.utils.money import (
     MoneyParseError,
     format_etb,
@@ -130,6 +130,7 @@ def _serialize_history_row(row: ShopHistoryRow, lang: str) -> dict[str, Any]:
         "balance_after_type": _balance_kind(row.balance_after_santim),
         "note": row.note,
         "recorded_by_name": row.recorded_by_name,
+        "is_opening_balance": row.is_opening_balance,
         "confirmation_status": row.confirmation_status,
         "date_label": format_date_for_lang(row.created_at, lang),
         "time_label": format_time_eat(row.created_at),
@@ -159,6 +160,7 @@ def _serialize_ledger_page(
                 "running_balance_type": _balance_kind(item.running_balance_santim),
                 "note": item.note,
                 "recorded_by_name": item.recorded_by_name,
+                "is_opening_balance": item.is_opening_balance,
                 "confirmation_status": item.confirmation_status,
                 "date_label": format_date_for_lang(item.created_at, lang),
                 "time_label": format_time_eat(item.created_at),
@@ -713,6 +715,22 @@ def register_api_routes(app: web.Application) -> None:
                     },
                 )
 
+        is_opening_bal = bool(body.get("is_opening_balance")) and entry_type == "credit"
+        custom_created_at: datetime | None = None
+        raw_entry_date = body.get("entry_date")
+        if is_opening_bal and isinstance(raw_entry_date, str) and raw_entry_date.strip():
+            try:
+                parsed_d = date.fromisoformat(raw_entry_date.strip())
+                today_eat = to_eat(utcnow()).date()
+                if parsed_d > today_eat:
+                    return _json_error(400, i18n, lang, "err_amount_invalid")
+                if parsed_d < today_eat:
+                    custom_created_at = datetime.combine(
+                        parsed_d, time(12, 0), tzinfo=EAT_TZ
+                    ).astimezone(timezone.utc)
+            except ValueError:
+                return _json_error(400, i18n, lang, "err_amount_invalid")
+
         client_idem = str(body.get("idempotency_key") or secrets.token_hex(8))[:48]
         idem_key = f"web:{db_shop.id}:{raw_cid}:{client_idem}"
 
@@ -725,7 +743,9 @@ def register_api_routes(app: web.Application) -> None:
                 amount_santim=amount_santim,
                 idempotency_key=idem_key,
                 note=clean_note,
+                created_at=custom_created_at,
                 recorded_by_telegram_id=auth_user.telegram_id,
+                is_opening_balance=is_opening_bal,
             )
         except LedgerDomainError as exc:
             return _json_error(400, i18n, lang, exc.i18n_key)

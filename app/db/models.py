@@ -201,6 +201,9 @@ class LedgerEntry(Base):
         DateTime(timezone=True), nullable=True
     )
     is_voided: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_opening_balance: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False
+    )
     voided_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )

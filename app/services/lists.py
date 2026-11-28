@@ -28,6 +28,7 @@ class LedgerLineItem:
     confirmation_status: str
     created_at: datetime
     recorded_by_name: str | None = None
+    is_opening_balance: bool = False
 
 
 @dataclass(frozen=True)
@@ -72,6 +73,7 @@ class ShopHistoryRow:
     confirmation_status: str
     created_at: datetime
     recorded_by_name: str | None = None
+    is_opening_balance: bool = False
 
 
 @dataclass(frozen=True)
@@ -164,6 +166,7 @@ async def get_customer_ledger_page(
                     if e.recorded_by_telegram_id is not None
                     else None
                 ),
+                is_opening_balance=bool(e.is_opening_balance),
             )
         )
 
@@ -353,6 +356,7 @@ async def get_shop_history_page(
                 if e.recorded_by_telegram_id is not None
                 else None
             ),
+            is_opening_balance=bool(e.is_opening_balance),
         )
         for e, cust_name in rows
     ]
